@@ -12,6 +12,7 @@ import 'package:marionette_flutter/src/binding/extensions/media_extensions.dart'
 import 'package:marionette_flutter/src/binding/extensions/navigation_extensions.dart';
 import 'package:marionette_flutter/src/binding/extensions/text_extensions.dart';
 import 'package:marionette_flutter/src/binding/marionette_configuration.dart';
+import 'package:marionette_flutter/src/services/composited_size.dart';
 import 'package:marionette_flutter/src/services/create_screencast_server.dart';
 import 'package:marionette_flutter/src/services/device_config_service.dart';
 import 'package:marionette_flutter/src/services/element_tree_finder.dart';
@@ -219,7 +220,9 @@ mixin MarionetteBindingMixin
           ScreencastService(maxSize: maxSize),
       viewportSizeProvider: () {
         final renderView = renderViews.firstOrNull;
-        return renderView?.flutterView.physicalSize ?? Size.zero;
+        return renderView == null
+            ? Size.zero
+            : compositedPhysicalSize(renderView);
       },
     );
     _scrollSimulator = ScrollSimulator(_gestureDispatcher, _widgetFinder);
