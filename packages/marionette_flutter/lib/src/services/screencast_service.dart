@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:marionette_flutter/src/services/composited_size.dart';
 
 /// A single captured frame with metadata.
 class ScreencastFrame {
@@ -67,8 +68,7 @@ Future<CapturedFrame?> defaultFrameCapturer(
   int? targetWidth,
   int? targetHeight,
 }) async {
-  final flutterView = renderView.flutterView;
-  final size = flutterView.physicalSize;
+  final size = compositedPhysicalSize(renderView);
 
   if (size.isEmpty) return null;
 
@@ -196,7 +196,7 @@ class ScreencastService {
     if (stopwatch == null) return;
 
     final renderView = WidgetsBinding.instance.renderViews.first;
-    final physicalSize = renderView.flutterView.physicalSize;
+    final physicalSize = compositedPhysicalSize(renderView);
     final nativeWidth = physicalSize.width.round();
     final nativeHeight = physicalSize.height.round();
 
