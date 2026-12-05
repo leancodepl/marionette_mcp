@@ -96,6 +96,70 @@ void main() {
     expect(screenshots, hasLength(1));
     expect(_pngSize(base64Decode(screenshots!.single)), const Size(400, 400));
   });
+  group('Given a scaled root, ScreencastService', () {
+    /// Starts a screencast whose capturer records the target sizes it is
+    /// asked for and answers with blank RGBA of that size.
+    Future<(List<(int?, int?)>, List<ScreencastFrame>)> record(
+      WidgetTester tester, {
+      Size? maxSize,
+    }) async {
+      await _pumpScaledApp(tester);
+
+      final targets = <(int?, int?)>[];
+      final frames = <ScreencastFrame>[];
+      final service = ScreencastService(
+        maxSize: maxSize,
+        frameCapturer: (renderView, {targetWidth, targetHeight}) async {
+          targets.add((targetWidth, targetHeight));
+          final width = targetWidth ?? 1;
+          final height = targetHeight ?? 1;
+          return CapturedFrame(
+            bytes: Uint8List(width * height * 4),
+            width: width,
+            height: height,
+          );
+        },
+      );
+
+      service.start(onFrame: (frame) async => frames.add(frame));
+      await tester.pump(const Duration(milliseconds: 40));
+      await service.stop();
+
+      return (targets, frames);
+    }
+
+    testWidgets(
+        'When started, Then frames are requested and delivered at the surface size',
+        (tester) async {
+      final (targets, frames) = await record(tester);
+
+      expect(targets, isNotEmpty);
+      expect(targets, everyElement((400, 400)));
+      expect(frames, isNotEmpty);
+      for (final frame in frames) {
+        expect((frame.width, frame.height), (400, 400));
+        expect(frame.rgbaBytes.length, 400 * 400 * 4);
+      }
+    });
+
+    testWidgets('When started with maxSize, Then the surface is fitted into it',
+        (tester) async {
+      final (targets, frames) = await record(
+        tester,
+        maxSize: const Size(200, 200),
+      );
+
+      // 400x400 fitted into 200x200; the 200x400 the view reports would
+      // give 100x200 instead.
+      expect(targets, isNotEmpty);
+      expect(targets, everyElement((200, 200)));
+      expect(frames, isNotEmpty);
+      for (final frame in frames) {
+        expect((frame.width, frame.height), (200, 200));
+        expect(frame.rgbaBytes.length, 200 * 200 * 4);
+      }
+    });
+  });
 }
 
 List<int> _pixelAt(CapturedFrame frame, int x, int y) {
