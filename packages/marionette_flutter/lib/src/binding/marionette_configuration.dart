@@ -69,17 +69,7 @@ enum CompactionMode {
 /// redirect interactions to the wrapper node.
 class MarionetteConfiguration {
   const MarionetteConfiguration({
-    @Deprecated(
-      'Use isInteractiveElement instead. '
-      'It will be removed in a future release.',
-    )
-    bool Function(Type type)? isInteractiveWidget,
     this.isInteractiveElement,
-    @Deprecated(
-      'Use shouldStopTraversalAtElement instead. '
-      'It will be removed in a future release.',
-    )
-    bool Function(Type type)? shouldStopTraversal,
     this.shouldStopTraversalAtElement,
     this.extractText,
     this.controlKind,
@@ -88,14 +78,10 @@ class MarionetteConfiguration {
     this.compaction = CompactionMode.compact,
     this.logCollector,
     this.enableSessionReports = false,
-  })  : _isInteractiveWidget = isInteractiveWidget,
-        _shouldStopTraversal = shouldStopTraversal,
-        _additionalWidgetSupport = const [];
+  }) : _additionalWidgetSupport = const [];
 
   MarionetteConfiguration._({
-    required bool Function(Type type)? isInteractiveWidget,
     required this.isInteractiveElement,
-    required bool Function(Type type)? shouldStopTraversal,
     required this.shouldStopTraversalAtElement,
     required this.extractText,
     required this.controlKind,
@@ -105,26 +91,7 @@ class MarionetteConfiguration {
     required this.logCollector,
     required this.enableSessionReports,
     required List<_AdditionalWidgetSupport> additionalWidgetSupport,
-  })  : _isInteractiveWidget = isInteractiveWidget,
-        _shouldStopTraversal = shouldStopTraversal,
-        _additionalWidgetSupport = List.unmodifiable(additionalWidgetSupport);
-
-  /// Determines if an app-specific widget type is interactive.
-  ///
-  /// This is called only after checking built-in Flutter widgets.
-  /// Return true for custom widgets that should be included
-  /// in the interactive elements tree (e.g., custom buttons, text fields).
-  ///
-  /// A [Type] can only be compared with `==`, so this callback can't match
-  /// generic widgets (`DsSelect<String>`), subclasses, or decide per
-  /// instance. Use [isInteractiveElement] instead. While both are set, a
-  /// widget is interactive when either of them returns true.
-  @Deprecated(
-    'Use isInteractiveElement instead. '
-    'It will be removed in a future release.',
-  )
-  bool Function(Type type)? get isInteractiveWidget => _isInteractiveWidget;
-  final bool Function(Type type)? _isInteractiveWidget;
+  }) : _additionalWidgetSupport = List.unmodifiable(additionalWidgetSupport);
 
   /// Determines if an app-specific widget is interactive.
   ///
@@ -147,22 +114,6 @@ class MarionetteConfiguration {
   /// )
   /// ```
   final bool Function(Element element)? isInteractiveElement;
-
-  /// Determines if traversal should stop at an app-specific widget type.
-  ///
-  /// This is called only after checking built-in Flutter widgets.
-  /// Return true for custom widgets that should stop tree traversal.
-  ///
-  /// A [Type] can only be compared with `==`, so this callback can't match
-  /// generic widgets, subclasses, or decide per instance. Use
-  /// [shouldStopTraversalAtElement] instead. While both are set, traversal
-  /// stops when either of them returns true.
-  @Deprecated(
-    'Use shouldStopTraversalAtElement instead. '
-    'It will be removed in a future release.',
-  )
-  bool Function(Type type)? get shouldStopTraversal => _shouldStopTraversal;
-  final bool Function(Type type)? _shouldStopTraversal;
 
   /// Determines if traversal should stop at an app-specific widget.
   ///
@@ -317,9 +268,7 @@ class MarionetteConfiguration {
   }) {
     if (uiLibraries.contains(library)) return this;
     return MarionetteConfiguration._(
-      isInteractiveWidget: _isInteractiveWidget,
       isInteractiveElement: this.isInteractiveElement,
-      shouldStopTraversal: _shouldStopTraversal,
       shouldStopTraversalAtElement: this.shouldStopTraversalAtElement,
       extractText: this.extractText,
       controlKind: this.controlKind,
@@ -344,10 +293,7 @@ class MarionetteConfiguration {
 
   /// Checks if an element's widget is interactive (built-in + custom).
   bool isElementInteractive(Element element) {
-    final widget = element.widget;
-    return _isBuiltInInteractiveWidget(widget) ||
-        // ignore: deprecated_member_use_from_same_package
-        (isInteractiveWidget?.call(widget.runtimeType) ?? false) ||
+    return _isBuiltInInteractiveWidget(element.widget) ||
         (isInteractiveElement?.call(element) ?? false) ||
         _additionalWidgetSupport.any(
           (support) => support.isInteractiveElement(element),
@@ -363,43 +309,10 @@ class MarionetteConfiguration {
         );
   }
 
-  /// Returns whether the app's own callbacks, [shouldStopTraversalAtElement]
-  /// or the deprecated `shouldStopTraversal`, stop traversal at the given
-  /// element.
-  bool shouldAppStopAtElement(Element element) {
-    // ignore: deprecated_member_use_from_same_package
-    return (shouldStopTraversal?.call(element.widget.runtimeType) ?? false) ||
-        (shouldStopTraversalAtElement?.call(element) ?? false);
-  }
-
-  /// Checks if a widget type is interactive (built-in + custom).
-  ///
-  /// Compares types exactly, so it doesn't recognize generic built-in widgets
-  /// such as `DropdownButton<String>`, or subclasses. Ignores
-  /// [isInteractiveElement].
-  @Deprecated(
-    'Use isElementInteractive instead. '
-    'It will be removed in a future release.',
-  )
-  bool isInteractiveWidgetType(Type type) {
-    return _isBuiltInInteractiveType(type) ||
-        // ignore: deprecated_member_use_from_same_package
-        (isInteractiveWidget?.call(type) ?? false);
-  }
-
-  /// Returns whether traversal should stop at the given widget type.
-  ///
-  /// Compares types exactly, so it doesn't recognize generic built-in widgets
-  /// or subclasses. Ignores [shouldStopTraversalAtElement].
-  @Deprecated(
-    'Use shouldStopAtElement instead. '
-    'It will be removed in a future release.',
-  )
-  bool shouldStopAtType(Type type) {
-    return _isBuiltInStopType(type) ||
-        // ignore: deprecated_member_use_from_same_package
-        (shouldStopTraversal?.call(type) ?? false);
-  }
+  /// Returns whether the app's own [shouldStopTraversalAtElement] stops
+  /// traversal at the given element.
+  bool shouldAppStopAtElement(Element element) =>
+      shouldStopTraversalAtElement?.call(element) ?? false;
 
   /// Extracts text from a widget (built-in + custom).
   String? extractTextFromWidget(Element element) {
@@ -502,41 +415,6 @@ class MarionetteConfiguration {
   static bool _isBuiltInStopWidget(Widget widget) {
     return !_isBuiltInPassThroughWidget(widget) &&
         (_isBuiltInInteractiveWidget(widget) || widget is Text);
-  }
-
-  // Exact type comparisons used only by the deprecated Type-based methods.
-  // Remove together with them.
-
-  static bool _isBuiltInInteractiveType(Type type) {
-    return type == Checkbox ||
-        type == CheckboxListTile ||
-        type == CupertinoCheckbox ||
-        type == CupertinoRadio ||
-        type == CupertinoSwitch ||
-        type == DropdownButton ||
-        type == DropdownButtonFormField ||
-        type == ElevatedButton ||
-        type == FilledButton ||
-        type == FloatingActionButton ||
-        type == GestureDetector ||
-        type == IconButton ||
-        type == InkWell ||
-        type == OutlinedButton ||
-        type == PopupMenuButton ||
-        type == Radio ||
-        type == RadioListTile ||
-        type == Slider ||
-        type == Switch ||
-        type == SwitchListTile ||
-        type == TextButton ||
-        type == TextField ||
-        type == TextFormField ||
-        type == ButtonStyleButton;
-  }
-
-  static bool _isBuiltInStopType(Type type) {
-    return (type != GestureDetector && type != InkWell) &&
-        (_isBuiltInInteractiveType(type) || type == Text);
   }
 
   /// A `TextField`/`TextFormField` built without a `controller` creates one

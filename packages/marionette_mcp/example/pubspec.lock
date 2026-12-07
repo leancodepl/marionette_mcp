@@ -161,14 +161,14 @@ packages:
       path: "../../marionette_flutter"
       relative: true
     source: path
-    version: "0.7.0"
+    version: "1.0.0-dev.1"
   marionette_mcp:
     dependency: "direct dev"
     description:
       path: ".."
       relative: true
     source: path
-    version: "0.7.0"
+    version: "1.0.0-dev.1"
   matcher:
     dependency: transitive
     description:
