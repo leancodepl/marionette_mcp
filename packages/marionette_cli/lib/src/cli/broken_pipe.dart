@@ -10,10 +10,22 @@ const brokenPipeExitCode = 141;
 /// Whether [error] is the OS reporting that the other end of the pipe is gone.
 ///
 /// Dart reports a write to a closed pipe as a [FileSystemException] carrying
-/// the OS error, so match on its code: `EPIPE` (32) on Linux and macOS,
-/// `ERROR_BROKEN_PIPE` (109) or `ERROR_NO_DATA` (232) on Windows.
-bool isBrokenPipe(Object error) {
+/// the OS error, and those codes are the host's own: `EPIPE` (32) on Linux and
+/// macOS, `ERROR_BROKEN_PIPE` (109) or `ERROR_NO_DATA` (232) on Windows.
+///
+/// **Matched per platform rather than as one set, because 32 is not a pipe
+/// error on Windows.** There it is `ERROR_SHARING_VIOLATION` — a file another
+/// process holds open — so a `register` or `unregister` that met a locked file
+/// would have been read as the reader hanging up, exited 141 and said nothing,
+/// leaving the user with a command that failed for a reason it never printed.
+///
+/// [onWindows] overrides the platform the codes are read as, so a test can hold
+/// both sides of that on one machine.
+bool isBrokenPipe(Object error, {bool? onWindows}) {
   if (error is! FileSystemException) return false;
   final errorCode = error.osError?.errorCode;
-  return errorCode == 32 || errorCode == 109 || errorCode == 232;
+  if (errorCode == null) return false;
+  return (onWindows ?? Platform.isWindows)
+      ? errorCode == 109 || errorCode == 232
+      : errorCode == 32;
 }
