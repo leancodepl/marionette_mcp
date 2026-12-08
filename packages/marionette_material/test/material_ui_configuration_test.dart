@@ -267,6 +267,33 @@ void main() {
                 icon: const Text('Sound'),
                 selectedIcon: const Icon(Icons.volume_off),
               ),
+              IconButton(
+                onPressed: () => tapped.add('archive'),
+                tooltip: 'Archive',
+                icon: const IndexedStack(
+                  children: [Icon(Icons.archive), Text('Archived')],
+                ),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('share'),
+                tooltip: 'Share',
+                icon: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [Icon(Icons.share), Text('')],
+                ),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('pin'),
+                tooltip: 'Pin',
+                icon: const Text.rich(
+                  TextSpan(
+                    children: [
+                      WidgetSpan(child: Icon(Icons.push_pin)),
+                      TextSpan(text: ' '),
+                    ],
+                  ),
+                ),
+              ),
               FloatingActionButton.extended(
                 onPressed: () => tapped.add('create'),
                 tooltip: 'Create a new order',
@@ -288,7 +315,7 @@ void main() {
 
     expect(
       elements.where((e) => e['type'] == 'IconButton').map((e) => e['text']),
-      ['Sync now', 'Edit', 'Mute'],
+      ['Sync now', 'Edit', 'Mute', 'Archive', 'Share', 'Pin'],
     );
     expect(_entry(elements, 'DrawerButton')['text'], 'Open navigation menu');
     expect(_hasText(elements, 'Add'), isTrue);
@@ -309,14 +336,57 @@ void main() {
       'Close',
       'Edit',
       'Mute',
+      'Archive',
+      'Share',
+      'Pin',
       'Add',
       'New order',
     ]) {
       await tap(text);
     }
-    expect(tapped, ['sync', 'close', 'edit', 'mute', 'add', 'create']);
+    expect(tapped, [
+      'sync',
+      'close',
+      'edit',
+      'mute',
+      'archive',
+      'share',
+      'pin',
+      'add',
+      'create',
+    ]);
     await tap('Open navigation menu');
     expect(find.byType(Drawer), findsOneWidget);
+  });
+
+  testWidgets('keeps the tooltip as the text while the tooltip shows', (
+    tester,
+  ) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      _app([
+        IconButton(
+          onPressed: () => taps++,
+          tooltip: 'Archive',
+          icon: const Icon(Icons.archive),
+        ),
+      ]),
+    );
+    await tester.longPress(find.byType(IconButton));
+    await tester.pump();
+    expect(find.text('Archive'), findsOneWidget);
+    taps = 0;
+
+    expect(_entry(_list(_configuration), 'IconButton')['text'], 'Archive');
+    await tester.runAsync(
+      () => GestureDispatcher().tap(
+        TextMatcher('Archive'),
+        WidgetFinder(),
+        _configuration,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(taps, 1);
   });
 
   testWidgets(

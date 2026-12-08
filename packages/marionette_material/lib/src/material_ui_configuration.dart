@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,24 +67,30 @@ String? _extractTooltip(Element element) {
   return tooltip;
 }
 
-/// Whether a `Text` or `RichText` is built below [element], leaving out the
-/// `RichText` an `Icon` draws its glyph with.
+/// Whether [element] shows text other than blanks where a screen reader reaches it,
+/// which leaves out an `Icon`'s glyph, `Offstage` and the hidden children of
+/// an `IndexedStack`.
 bool _showsText(Element element) {
+  final root = element.renderObject;
+  if (root == null) return false;
   var found = false;
-  void visit(Element child) {
+  void visit(RenderObject child) {
     if (found) return;
-    switch (child.widget) {
-      case Icon():
-        return;
-      case Text() || RichText():
-        found = true;
-      default:
-        child.visitChildren(visit);
+    if (child is RenderParagraph && _plainText(child).isNotEmpty) {
+      found = true;
+      return;
     }
+    child.visitChildrenForSemantics(visit);
   }
 
-  element.visitChildren(visit);
+  root.visitChildrenForSemantics(visit);
   return found;
+}
+
+String _plainText(RenderParagraph paragraph) {
+  return paragraph.text
+      .toPlainText(includeSemanticsLabels: false, includePlaceholders: false)
+      .trim();
 }
 
 MarionetteControlKind? _controlKind(Element element) {
