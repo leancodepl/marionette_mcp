@@ -15,7 +15,7 @@ extension MaterialUiConfiguration on MarionetteConfiguration {
       library: MarionetteUiLibrary.materialUi,
       isInteractiveElement: _isInteractive,
       shouldStopTraversalAtElement: _stopsTraversal,
-      extractText: (_) => null,
+      extractText: _extractTooltip,
       controlKind: _controlKind,
       extractFieldLabel: _extractFieldLabel,
     );
@@ -51,6 +51,39 @@ bool _stopsTraversal(Element element) {
     TextFormField() => true,
     _ => false,
   };
+}
+
+/// The tooltip of an `IconButton` or a `FloatingActionButton` that shows no
+/// text, as the fallback name a screen reader announces. A button that shows
+/// text, an extended `FloatingActionButton` included, is named by it instead.
+String? _extractTooltip(Element element) {
+  final tooltip = switch (element.widget) {
+    IconButton(:final tooltip) ||
+    FloatingActionButton(:final tooltip) => tooltip,
+    _ => null,
+  };
+  if (tooltip == null || tooltip.isEmpty || _showsText(element)) return null;
+  return tooltip;
+}
+
+/// Whether a `Text` or `RichText` is built below [element], leaving out the
+/// `RichText` an `Icon` draws its glyph with.
+bool _showsText(Element element) {
+  var found = false;
+  void visit(Element child) {
+    if (found) return;
+    switch (child.widget) {
+      case Icon():
+        return;
+      case Text() || RichText():
+        found = true;
+      default:
+        child.visitChildren(visit);
+    }
+  }
+
+  element.visitChildren(visit);
+  return found;
 }
 
 MarionetteControlKind? _controlKind(Element element) {
