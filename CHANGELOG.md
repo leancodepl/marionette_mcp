@@ -23,6 +23,7 @@
 - Accept the VM service URI as `flutter run` prints it (`http://127.0.0.1:PORT/TOKEN=/`) in `connect`, `--uri` and `marionette register`, as well as its `https` form and a DevTools link; the `ws://…/ws` form keeps working ([#155](https://github.com/leancodepl/marionette_mcp/issues/155))
 - Fix `swipe` on an element acting on a widget hidden behind a dialog or another route: like `tap`, it now targets the element that receives the pointer, and fails when the matching element is covered. `distance` must be a positive number and swipe coordinates must be finite ([#151](https://github.com/leancodepl/marionette_mcp/pull/151))
 - Add `hold_duration` to `swipe` (`--hold-duration` in the CLI): it holds the pointer down for that many milliseconds before it moves, in both modes, so widgets that start a drag on long press can be dragged, such as a `ReorderableListView` item on Android and iOS ([#156](https://github.com/leancodepl/marionette_mcp/issues/156))
+- Fix `take_screenshots` and `record-video` capturing a wrong-sized frame — a corner of the window and blank space — when the binding composites the root at another size than its view reports, as a device simulator such as `device_preview` does when it lays the app out at a simulated screen size and scales it into the window. They now capture at the size the frame is composited at (`ViewConfiguration.toPhysicalSize`): the whole window, simulated device included. Apps on the default binding are not affected
 
 # 0.7.0
 

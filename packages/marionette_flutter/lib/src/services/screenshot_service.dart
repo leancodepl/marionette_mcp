@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:marionette_flutter/src/services/composited_size.dart';
 
 /// Service for taking screenshots of the main app view using RenderView layers.
 class ScreenshotService {
@@ -18,19 +19,14 @@ class ScreenshotService {
   ///
   /// Returns a list of base64 encoded PNG image strings.
   Future<List<String>> takeScreenshots() async {
-    // Target all RenderViews and their corresponding FlutterViews
+    // Target all RenderViews
     final renderViews = WidgetsBinding.instance.renderViews;
     final imageFutures = <Future<String?>>[];
 
     // Prepare for async calls
     for (final renderView in renderViews) {
-      final flutterView = renderView.flutterView;
-
       // Call takeImage asynchronously for each view
-      final imageFuture = _takeImage(
-        flutterView: flutterView,
-        view: renderView,
-      );
+      final imageFuture = _takeImage(view: renderView);
       imageFutures.add(imageFuture);
     }
 
@@ -73,10 +69,7 @@ class ScreenshotService {
   /// by rendering its layer tree into an image.
   ///
   /// Returns a base64 encoded PNG image string, or null if capture fails.
-  Future<String?> _takeImage({
-    required ui.FlutterView flutterView,
-    required RenderView view,
-  }) async {
+  Future<String?> _takeImage({required RenderView view}) async {
     // ignore: invalid_use_of_protected_member
     if (view.debugNeedsPaint || view.layer == null) {
       debugPrint(
@@ -97,8 +90,9 @@ class ScreenshotService {
       return null;
     }
 
-    // Get physical size for accurate rendering from the corresponding FlutterView.
-    final size = flutterView.physicalSize;
+    // The size the layer tree is composited at, which is not the view's
+    // physical size when the binding scales the root into the window.
+    final size = compositedPhysicalSize(view);
     if (size.isEmpty) {
       debugPrint('ScreenshotService: Skipping view: Physical size is empty.');
       return null;
