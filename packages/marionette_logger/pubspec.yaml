@@ -1,6 +1,6 @@
 name: marionette_logger
 description: Flutter extensions for AI agent interaction via MCP — lets Claude, Copilot, and Cursor tap, scroll, type, and screenshot your app. Log collector integration with logger package.
-version: 1.0.0-dev.1
+version: 1.0.0
 homepage: https://marionette.leancode.co/
 repository: https://github.com/leancodepl/marionette_mcp
 issue_tracker: https://github.com/leancodepl/marionette_mcp/issues
@@ -21,7 +21,7 @@ dependencies:
   flutter:
     sdk: flutter
   logger: ^2.0.0
-  marionette_flutter: ^1.0.0-dev.1
+  marionette_flutter: ^1.0.0
 
 dev_dependencies:
   flutter_test:
