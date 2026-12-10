@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,7 +16,7 @@ extension MaterialUiConfiguration on MarionetteConfiguration {
       library: MarionetteUiLibrary.materialUi,
       isInteractiveElement: _isInteractive,
       shouldStopTraversalAtElement: _stopsTraversal,
-      extractText: (_) => null,
+      extractText: _extractTooltip,
       controlKind: _controlKind,
       extractFieldLabel: _extractFieldLabel,
     );
@@ -51,6 +52,45 @@ bool _stopsTraversal(Element element) {
     TextFormField() => true,
     _ => false,
   };
+}
+
+/// The tooltip of an `IconButton` or a `FloatingActionButton` that shows no
+/// text, as the fallback name a screen reader announces. A button that shows
+/// text, an extended `FloatingActionButton` included, is named by it instead.
+String? _extractTooltip(Element element) {
+  final tooltip = switch (element.widget) {
+    IconButton(:final tooltip) ||
+    FloatingActionButton(:final tooltip) => tooltip,
+    _ => null,
+  };
+  if (tooltip == null || tooltip.isEmpty || _showsText(element)) return null;
+  return tooltip;
+}
+
+/// Whether [element] shows text other than blanks where a screen reader reaches it,
+/// which leaves out an `Icon`'s glyph, `Offstage` and the hidden children of
+/// an `IndexedStack`.
+bool _showsText(Element element) {
+  final root = element.renderObject;
+  if (root == null) return false;
+  var found = false;
+  void visit(RenderObject child) {
+    if (found) return;
+    if (child is RenderParagraph && _plainText(child).isNotEmpty) {
+      found = true;
+      return;
+    }
+    child.visitChildrenForSemantics(visit);
+  }
+
+  root.visitChildrenForSemantics(visit);
+  return found;
+}
+
+String _plainText(RenderParagraph paragraph) {
+  return paragraph.text
+      .toPlainText(includeSemanticsLabels: false, includePlaceholders: false)
+      .trim();
 }
 
 MarionetteControlKind? _controlKind(Element element) {

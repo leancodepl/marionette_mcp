@@ -1,3 +1,7 @@
+# Unreleased
+
+- Fix `tap(text:)` not finding an `IconButton` or `FloatingActionButton` by its tooltip with `marionette_material`: `get_interactive_elements` reports the tooltip as `text`, also for `BackButton`, `CloseButton` and the drawer button of an `AppBar`. A button that shows text, such as an extended `FloatingActionButton`, keeps reporting it
+
 # 1.0.0
 
 - **Breaking:** Remove the `MarionetteConfiguration` API deprecated in 0.7.0. Replace `isInteractiveWidget` with `isInteractiveElement`, `shouldStopTraversal` with `shouldStopTraversalAtElement`, `isInteractiveWidgetType` with `isElementInteractive` and `shouldStopAtType` with `shouldStopAtElement`. The `Element` callbacks match generic widgets and subclasses, which a `Type` compared with `==` misses

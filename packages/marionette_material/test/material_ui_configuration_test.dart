@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:marionette_flutter/src/binding/extensions/info_extensions.dart';
 import 'package:marionette_flutter/src/services/element_tree_finder.dart';
+import 'package:marionette_flutter/src/services/gesture_dispatcher.dart';
 import 'package:marionette_flutter/src/services/text_input_simulator.dart';
 import 'package:marionette_flutter/src/services/widget_finder.dart';
 import 'package:marionette_material/marionette_material.dart';
@@ -232,6 +233,160 @@ void main() {
     expect(_entry(elements, 'OutlinedButton'), isNot(contains('value')));
     expect(_entry(elements, 'Switch')['value'], 'true');
     expect(_entry(elements, 'Checkbox')['value'], 'true');
+  });
+
+  testWidgets('reports and taps an icon-only button by its tooltip', (
+    tester,
+  ) async {
+    final tapped = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(),
+          drawer: const Drawer(),
+          body: Column(
+            children: [
+              IconButton(
+                onPressed: () => tapped.add('sync'),
+                tooltip: 'Sync now',
+                icon: const Icon(Icons.sync),
+              ),
+              CloseButton(onPressed: () => tapped.add('close')),
+              IconButton(
+                onPressed: () => tapped.add('edit'),
+                tooltip: 'Edit the order',
+                icon: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [Icon(Icons.edit), Text('Edit')],
+                ),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('mute'),
+                tooltip: 'Mute',
+                isSelected: true,
+                icon: const Text('Sound'),
+                selectedIcon: const Icon(Icons.volume_off),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('archive'),
+                tooltip: 'Archive',
+                icon: const IndexedStack(
+                  children: [Icon(Icons.archive), Text('Archived')],
+                ),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('share'),
+                tooltip: 'Share',
+                icon: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [Icon(Icons.share), Text('')],
+                ),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('pin'),
+                tooltip: 'Pin',
+                icon: const Text.rich(
+                  TextSpan(
+                    children: [
+                      WidgetSpan(child: Icon(Icons.push_pin)),
+                      TextSpan(text: ' '),
+                    ],
+                  ),
+                ),
+              ),
+              FloatingActionButton.extended(
+                onPressed: () => tapped.add('create'),
+                tooltip: 'Create a new order',
+                label: const Text('New order'),
+              ),
+            ],
+          ),
+          floatingActionButton: FloatingActionButton(
+            onPressed: () => tapped.add('add'),
+            tooltip: 'Add',
+            isExtended: true,
+            child: const Icon(Icons.add),
+          ),
+        ),
+      ),
+    );
+
+    final elements = _list(_configuration);
+
+    expect(
+      elements.where((e) => e['type'] == 'IconButton').map((e) => e['text']),
+      ['Sync now', 'Edit', 'Mute', 'Archive', 'Share', 'Pin'],
+    );
+    expect(_entry(elements, 'DrawerButton')['text'], 'Open navigation menu');
+    expect(_hasText(elements, 'Add'), isTrue);
+    expect(_hasText(elements, 'New order'), isTrue);
+    expect(_hasText(elements, 'Create a new order'), isFalse);
+    expect(_hasText(elements, 'Edit the order'), isFalse);
+
+    final dispatcher = GestureDispatcher();
+    Future<void> tap(String text) async {
+      await tester.runAsync(
+        () => dispatcher.tap(TextMatcher(text), WidgetFinder(), _configuration),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    for (final text in [
+      'Sync now',
+      'Close',
+      'Edit',
+      'Mute',
+      'Archive',
+      'Share',
+      'Pin',
+      'Add',
+      'New order',
+    ]) {
+      await tap(text);
+    }
+    expect(tapped, [
+      'sync',
+      'close',
+      'edit',
+      'mute',
+      'archive',
+      'share',
+      'pin',
+      'add',
+      'create',
+    ]);
+    await tap('Open navigation menu');
+    expect(find.byType(Drawer), findsOneWidget);
+  });
+
+  testWidgets('keeps the tooltip as the text while the tooltip shows', (
+    tester,
+  ) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      _app([
+        IconButton(
+          onPressed: () => taps++,
+          tooltip: 'Archive',
+          icon: const Icon(Icons.archive),
+        ),
+      ]),
+    );
+    await tester.longPress(find.byType(IconButton));
+    await tester.pump();
+    expect(find.text('Archive'), findsOneWidget);
+    taps = 0;
+
+    expect(_entry(_list(_configuration), 'IconButton')['text'], 'Archive');
+    await tester.runAsync(
+      () => GestureDispatcher().tap(
+        TextMatcher('Archive'),
+        WidgetFinder(),
+        _configuration,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(taps, 1);
   });
 
   testWidgets(
