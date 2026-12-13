@@ -36,6 +36,8 @@ const _legacy = [
       _Member('packages/marionette_cli', usesFlutter: false, isChecked: true),
     ],
     forbidden: _uiPackages,
+    // The MCP package's example app needs marionette_flutter.
+    resolveExamples: false,
   ),
   _Workspace(
     'legacy Flutter',
@@ -148,7 +150,11 @@ Future<void> _check(_Workspace workspace, {required bool lowest}) async {
 
     await _run(
       'flutter',
-      ['pub', if (lowest) 'downgrade' else 'get'],
+      [
+        'pub',
+        if (lowest) 'downgrade' else 'get',
+        if (!workspace.resolveExamples) '--no-example',
+      ],
       workingDirectory: root.path,
     );
     final lockedVersions = _lockedVersions(
@@ -282,12 +288,16 @@ class _Workspace {
     required this.members,
     this.consumerDependencies = const [],
     required this.forbidden,
+    this.resolveExamples = true,
   });
 
   final String name;
   final List<_Member> members;
   final List<String> consumerDependencies;
   final List<String> forbidden;
+
+  /// Whether `pub get` also resolves the members' example apps.
+  final bool resolveExamples;
 }
 
 /// A workspace member at [path] relative to the repository root.
