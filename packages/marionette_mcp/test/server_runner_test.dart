@@ -57,10 +57,11 @@ void main() {
     addTearDown(process.kill);
     final output = process.stdout.toList();
     final errors = process.stderr.toList();
-    expect(await process.exitCode.timeout(const Duration(seconds: 10)), 1);
+    // `dart run` compiles the server first, which takes most of this limit.
+    expect(await process.exitCode.timeout(const Duration(seconds: 30)), 1);
     expect(await output, isEmpty);
     expect(await errors, isNotEmpty);
-  });
+  }, timeout: const Timeout(Duration(seconds: 60)));
 
   test('signal owner disposal is idempotent', () {
     final signal = ExitSignal();
