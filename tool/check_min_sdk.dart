@@ -8,8 +8,9 @@ const _usage = '''
 Usage: dart tool/check_min_sdk.dart <legacy|addons> [--lowest]
 
   legacy    Resolves, analyzes and tests the packages that keep Flutter 3.27
-            support in a workspace without the UI integrations and the
-            fixture app. Run it with Flutter 3.27 on PATH.
+            support in workspaces without the UI integrations and the
+            fixture app: one for the Dart packages, one for the Flutter
+            packages. Run it with Flutter 3.27 on PATH.
   addons    Resolves the core-only, Cupertino-only, Material-only and mixed
             consumer graphs and fails when one holds a package it must not,
             then analyzes and tests each integration in its own graph.
@@ -24,17 +25,36 @@ const _uiPackages = [
   'marionette_cupertino',
 ];
 
-const _legacy = _Workspace(
-  'legacy',
-  members: [
-    _Member('packages/marionette_mcp', usesFlutter: false, isChecked: true),
-    _Member('packages/marionette_cli', usesFlutter: false, isChecked: true),
-    _Member('packages/marionette_flutter', usesFlutter: true, isChecked: true),
-    _Member('packages/marionette_logger', usesFlutter: true, isChecked: true),
-    _Member('packages/marionette_logging', usesFlutter: true, isChecked: true),
-  ],
-  forbidden: _uiPackages,
-);
+// Two workspaces: Flutter 3.27's flutter_test pins meta 1.15, and mcp_dart
+// needs meta 1.16 or newer, so one graph cannot hold the server and the
+// binding on that SDK.
+const _legacy = [
+  _Workspace(
+    'legacy Dart',
+    members: [
+      _Member('packages/marionette_mcp', usesFlutter: false, isChecked: true),
+      _Member('packages/marionette_cli', usesFlutter: false, isChecked: true),
+    ],
+    forbidden: _uiPackages,
+  ),
+  _Workspace(
+    'legacy Flutter',
+    members: [
+      _Member(
+        'packages/marionette_flutter',
+        usesFlutter: true,
+        isChecked: true,
+      ),
+      _Member('packages/marionette_logger', usesFlutter: true, isChecked: true),
+      _Member(
+        'packages/marionette_logging',
+        usesFlutter: true,
+        isChecked: true,
+      ),
+    ],
+    forbidden: _uiPackages,
+  ),
+];
 
 const _core = _Member('packages/marionette_flutter', usesFlutter: true);
 const _cupertino = _Member(
@@ -89,7 +109,7 @@ const _consumerGraphs = [
 
 Future<void> main(List<String> args) async {
   final workspaces = switch (args) {
-    ['legacy'] => [_legacy],
+    ['legacy'] => _legacy,
     ['addons'] => _consumerGraphs,
     ['addons', '--lowest'] => _consumerGraphs,
     _ => null,

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:marionette_mcp/src/version.g.dart' as v;
-import 'package:marionette_mcp/src/vm_service/vm_service_context.dart';
+import 'package:marionette_mcp/marionette_mcp.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:test/test.dart';
 
@@ -216,7 +216,7 @@ Future<McpClient> startTools(VmServiceContext context) async {
       ),
     ),
   );
-  context.registerTools(server, enableNativeLane: false);
+  registerMcpTools(server, context: context);
   final toServer = StreamController<List<int>>();
   final toClient = StreamController<List<int>>();
   await server.connect(
