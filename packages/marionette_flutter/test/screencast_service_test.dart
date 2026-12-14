@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marionette_flutter/src/services/screencast_service.dart';
 
+import 'screencast_test_helpers.dart';
+
 /// Creates raw RGBA bytes for the given dimensions.
 Uint8List _createRgba(int width, int height,
     {int r = 255, int g = 0, int b = 0}) {
@@ -708,13 +710,8 @@ void main() {
       expect(captured!.width, equals(100));
       expect(captured.height, equals(200));
       // A top-left 100x200 crop of the 200x400 scene would be red everywhere.
-      expect(_pixelAt(captured, 25, 50), equals([255, 0, 0, 255]));
-      expect(_pixelAt(captured, 75, 150), equals([0, 0, 255, 255]));
+      expect(pixelAt(captured, 25, 50), equals([255, 0, 0, 255]));
+      expect(pixelAt(captured, 75, 150), equals([0, 0, 255, 255]));
     });
   });
-}
-
-List<int> _pixelAt(CapturedFrame frame, int x, int y) {
-  final offset = (y * frame.width + x) * 4;
-  return frame.bytes.sublist(offset, offset + 4);
 }

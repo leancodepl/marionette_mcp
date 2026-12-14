@@ -5,6 +5,7 @@
 - Upgrade `mcp_dart` to `^2.4.3` and use its fixed dynamic-tool removal on reconnect.
 - Fix MCP server shutdown leaving app connections open.
 - Keep in-flight tool steps in their original report across reconnects, and clear connection status when the app disconnects.
+- Fix `take_screenshots` and `record-video` capturing a frame of the wrong size, cropped or with blank space, when the binding draws the app at another size than its view reports, as `device_preview` does: they now capture the whole window, simulated device included. `bounds` and `tap` coordinates stay in the app's logical pixels, so with such a binding a screenshot pixel does not map to them by the pixel ratio alone. Apps on the default binding are not affected ([#161](https://github.com/leancodepl/marionette_mcp/issues/161))
 - Reject invalid SSE ports in the standalone MCP executable instead of falling back to stdio, and report startup failures, including log-file setup, with a nonzero exit code.
 - Expose public server and app-connection entrypoints, with typed MCP tools separated from startup and configuration.
 
