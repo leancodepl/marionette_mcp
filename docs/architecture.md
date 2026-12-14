@@ -85,12 +85,11 @@ The SDK owns negotiation, dispatch, validation, and framing.
 
 ## Structured results
 
-All built-in Flutter tools advertise an `outputSchema` and return matching
-`structuredContent` on success. The SDK validates these results. Existing text
-and images remain in `content`; `isError: true` results need not match the success
-schema. Tool names, input schemas, and annotations remain compatible. The
-native lane's `native_*` tools (`VmServiceContext(enableNativeLane: true)`)
-return text and images only.
+All built-in tools, the native lane's `native_*` tools included, advertise an
+`outputSchema` and return matching `structuredContent` on success. The SDK
+validates these results. Existing text and images remain in `content`;
+`isError: true` results need not match the success schema. Tool names, input
+schemas, and annotations remain compatible.
 
 | Tool family | Structured success data |
 | --- | --- |
@@ -102,6 +101,10 @@ return text and images only.
 | Generic/promoted extensions | `response`, allowing app-defined fields |
 | Connect | `uri`, `sessionReportsEnabled`, `uiIntegrations`, optional `sessionPath` or `warning` |
 | Disconnect | `disconnected`, optional closing `sessionPath` |
+| Native actions (`native_connect`, `native_tap`, `native_scroll`, …) | `message`; `native_hide_keyboard` adds `wasShown` |
+| `native_get_elements` | `elements`, `count`, `foregroundApp` (null when unknown) unless `includeForegroundApp` is false |
+| `native_wait_for` | `state`, `selector`, `elapsedMs`, optional `element` |
+| `native_take_screenshot` | `count`, `inline`, optional saved `paths` and scaling `note` |
 
 ## Adding a tool
 
