@@ -2,6 +2,7 @@ import 'package:marionette_mcp/src/native_service/native_service_context.dart';
 import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
 import 'package:marionette_mcp/src/mcp/native_tools/native_tool_runner.dart';
 import 'package:marionette_mcp/src/mcp/step_logging.dart';
+import 'package:marionette_mcp/src/mcp/tools/tool_results.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 /// Actions of `native_notifications`.
@@ -28,6 +29,7 @@ void registerNativeNotificationTools(
         'banner is gone: a banner on screen can take the opening swipe. '
         'Requires native_connect.',
     annotations: const ToolAnnotations(title: 'Native Notifications'),
+    outputSchema: messageOutputSchema,
     inputSchema: ToolInputSchema(
       properties: {
         'action': JsonSchema.string(description: '"open" or "close".'),
@@ -37,9 +39,6 @@ void registerNativeNotificationTools(
     callback: (args, extra) => handleNativeNotifications(context, args),
   );
 }
-
-CallToolResult _text(String text) =>
-    CallToolResult(content: [TextContent(text: text)]);
 
 /// Handles `native_notifications`.
 Future<CallToolResult> handleNativeNotifications(
@@ -60,11 +59,11 @@ Future<CallToolResult> handleNativeNotifications(
     switch (action) {
       case NativeNotificationsAction.open:
         await connector.device.openNotifications();
-        return _text('Opened the notifications. Read them with '
+        return messageResult('Opened the notifications. Read them with '
             'native_get_elements; close with action=close.');
       case NativeNotificationsAction.close:
         await connector.device.closeNotifications();
-        return _text('Closed the notifications.');
+        return messageResult('Closed the notifications.');
     }
   });
 }

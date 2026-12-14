@@ -3,6 +3,7 @@ import 'package:marionette_mcp/src/native_service/native_service_context.dart';
 import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
 import 'package:marionette_mcp/src/mcp/native_tools/native_tool_runner.dart';
 import 'package:marionette_mcp/src/mcp/step_logging.dart';
+import 'package:marionette_mcp/src/mcp/tools/tool_results.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 /// Registers native key and software-keyboard tools.
@@ -21,6 +22,7 @@ void registerNativeKeyboardTools(
           'a Flutter app prefer the Flutter press_key tool. '
           'Requires native_connect.',
       annotations: const ToolAnnotations(title: 'Native Press Key'),
+      outputSchema: messageOutputSchema,
       inputSchema: ToolInputSchema(
         properties: {
           'key': JsonSchema.string(
@@ -48,6 +50,7 @@ void registerNativeKeyboardTools(
         title: 'Native Hide Keyboard',
         idempotentHint: true,
       ),
+      outputSchema: _hideKeyboardOutputSchema,
       inputSchema: const ToolInputSchema(properties: {}),
       callback: (args, extra) => handleNativeHideKeyboard(context),
     );
@@ -75,9 +78,7 @@ Future<CallToolResult> handleNativePressKey(
   logger.info('Native pressing key ${key.wireName}');
   return runNativeTool(logger, 'native press key', () async {
     await context.requireConnector().pressKey(key);
-    return CallToolResult(
-      content: [TextContent(text: 'Pressed ${key.wireName}')],
-    );
+    return messageResult('Pressed ${key.wireName}');
   });
 }
 
@@ -89,12 +90,19 @@ Future<CallToolResult> handleNativeHideKeyboard(
   logger.info('Native hiding keyboard');
   return runNativeTool(logger, 'native hide keyboard', () async {
     final wasShown = await context.requireConnector().hideKeyboard();
-    return CallToolResult(
-      content: [
-        TextContent(
-          text: wasShown ? 'Keyboard hidden' : 'Keyboard was not shown',
-        ),
-      ],
+    return messageResult(
+      wasShown ? 'Keyboard hidden' : 'Keyboard was not shown',
+      fields: {'wasShown': wasShown},
     );
   });
 }
+
+final _hideKeyboardOutputSchema = ToolOutputSchema(
+  properties: {
+    'message': JsonSchema.string(),
+    'wasShown': JsonSchema.boolean(
+      description: 'Whether a keyboard was on screen before the call.',
+    ),
+  },
+  required: ['message', 'wasShown'],
+);
