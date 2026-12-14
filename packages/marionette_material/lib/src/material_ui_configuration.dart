@@ -15,7 +15,7 @@ extension MaterialUiConfiguration on MarionetteConfiguration {
       library: MarionetteUiLibrary.materialUi,
       isInteractiveElement: _isInteractive,
       shouldStopTraversalAtElement: _stopsTraversal,
-      extractText: (_) => null,
+      extractText: _extractTooltip,
       controlKind: _controlKind,
       extractFieldLabel: _extractFieldLabel,
     );
@@ -51,6 +51,61 @@ bool _stopsTraversal(Element element) {
     TextFormField() => true,
     _ => false,
   };
+}
+
+/// The tooltip of an `IconButton` or a `FloatingActionButton` that shows no
+/// text, as the fallback name a screen reader announces. A button that shows
+/// text, an extended `FloatingActionButton` included, is named by it instead.
+/// The tooltip also replaces an `Icon`'s `semanticLabel`, which `tap(text:)`
+/// cannot match.
+String? _extractTooltip(Element element) {
+  final tooltip = switch (element.widget) {
+    IconButton(:final tooltip) ||
+    FloatingActionButton(:final tooltip) => tooltip,
+    _ => null,
+  };
+  if (tooltip == null || tooltip.isEmpty || _showsText(element)) return null;
+  return tooltip;
+}
+
+/// Whether a `Text` or `RichText` with more than blanks is below [element]
+/// where [RenderObject.visitChildrenForSemantics] reaches. That leaves out an
+/// `Icon`'s glyph, `Offstage` and the hidden children of an `IndexedStack`,
+/// and keeps a `Text` whose `semanticsLabel` excludes its paragraph.
+bool _showsText(Element element) {
+  final root = element.renderObject;
+  if (root == null) return false;
+  final reachable = <RenderObject>{root};
+  void collect(RenderObject child) {
+    if (reachable.add(child)) child.visitChildrenForSemantics(collect);
+  }
+
+  root.visitChildrenForSemantics(collect);
+
+  var found = false;
+  void visit(Element child) {
+    if (found || !reachable.contains(child.renderObject)) return;
+    if (_plainText(child.widget)?.isNotEmpty ?? false) {
+      found = true;
+      return;
+    }
+    child.visitChildren(visit);
+  }
+
+  element.visitChildren(visit);
+  return found;
+}
+
+String? _plainText(Widget widget) {
+  final span = switch (widget) {
+    Text(:final data?) => TextSpan(text: data),
+    Text(:final textSpan?) => textSpan,
+    RichText(:final text) => text,
+    _ => null,
+  };
+  return span
+      ?.toPlainText(includeSemanticsLabels: false, includePlaceholders: false)
+      .trim();
 }
 
 MarionetteControlKind? _controlKind(Element element) {

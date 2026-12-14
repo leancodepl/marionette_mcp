@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:marionette_flutter/src/binding/extensions/info_extensions.dart';
 import 'package:marionette_flutter/src/services/element_tree_finder.dart';
+import 'package:marionette_flutter/src/services/gesture_dispatcher.dart';
 import 'package:marionette_flutter/src/services/text_input_simulator.dart';
 import 'package:marionette_flutter/src/services/widget_finder.dart';
 import 'package:marionette_material/marionette_material.dart';
@@ -39,6 +40,17 @@ bool _hasText(List<Map<String, dynamic>> elements, String text) {
 /// An app button class built on a `material_ui` button.
 class _LinkButton extends TextButton {
   const _LinkButton({required super.onPressed, required super.child});
+}
+
+Future<void> _tap(WidgetTester tester, String text) async {
+  await tester.runAsync(
+    () => GestureDispatcher().tap(
+      TextMatcher(text),
+      WidgetFinder(),
+      _configuration,
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 Widget _app(List<Widget> children) {
@@ -232,6 +244,194 @@ void main() {
     expect(_entry(elements, 'OutlinedButton'), isNot(contains('value')));
     expect(_entry(elements, 'Switch')['value'], 'true');
     expect(_entry(elements, 'Checkbox')['value'], 'true');
+  });
+
+  testWidgets('reports and taps an icon-only button by its tooltip', (
+    tester,
+  ) async {
+    final tapped = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(),
+          drawer: const Drawer(),
+          body: Column(
+            children: [
+              IconButton(
+                onPressed: () => tapped.add('sync'),
+                tooltip: 'Sync now',
+                icon: const Icon(Icons.sync),
+              ),
+              BackButton(onPressed: () => tapped.add('back')),
+              CloseButton(onPressed: () => tapped.add('close')),
+              IconButton(
+                onPressed: () => tapped.add('mute'),
+                tooltip: 'Mute',
+                isSelected: true,
+                icon: const Text('Sound'),
+                selectedIcon: const Icon(Icons.volume_off),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('archive'),
+                tooltip: 'Archive',
+                icon: const IndexedStack(
+                  children: [Icon(Icons.archive), Text('Archived')],
+                ),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('share'),
+                tooltip: 'Share',
+                icon: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [Icon(Icons.share), Text('')],
+                ),
+              ),
+              IconButton(
+                onPressed: () => tapped.add('pin'),
+                tooltip: 'Pin',
+                icon: const Text.rich(
+                  TextSpan(
+                    children: [
+                      WidgetSpan(child: Icon(Icons.push_pin)),
+                      TextSpan(text: ' '),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          floatingActionButton: FloatingActionButton(
+            onPressed: () => tapped.add('add'),
+            tooltip: 'Add',
+            isExtended: true,
+            child: const Icon(Icons.add),
+          ),
+        ),
+      ),
+    );
+
+    final elements = _list(_configuration);
+
+    expect(
+      elements.where((e) => e['type'] == 'IconButton').map((e) => e['text']),
+      ['Sync now', 'Mute', 'Archive', 'Share', 'Pin'],
+    );
+    expect(_entry(elements, 'BackButton')['text'], 'Back');
+    expect(_entry(elements, 'CloseButton')['text'], 'Close');
+    expect(_entry(elements, 'DrawerButton')['text'], 'Open navigation menu');
+    expect(_entry(elements, 'FloatingActionButton')['text'], 'Add');
+
+    for (final text in [
+      'Sync now',
+      'Back',
+      'Close',
+      'Mute',
+      'Archive',
+      'Share',
+      'Pin',
+      'Add',
+    ]) {
+      await _tap(tester, text);
+    }
+    expect(tapped, [
+      'sync',
+      'back',
+      'close',
+      'mute',
+      'archive',
+      'share',
+      'pin',
+      'add',
+    ]);
+    await _tap(tester, 'Open navigation menu');
+    expect(find.byType(Drawer), findsOneWidget);
+  });
+
+  testWidgets('keeps the text a button with a tooltip shows', (tester) async {
+    final tapped = <String>[];
+    await tester.pumpWidget(
+      _app([
+        IconButton(
+          onPressed: () => tapped.add('edit'),
+          tooltip: 'Edit the order',
+          icon: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [Icon(Icons.edit), Text('Edit')],
+          ),
+        ),
+        IconButton(
+          onPressed: () => tapped.add('send'),
+          tooltip: 'Send the order',
+          icon: const Text('Send', semanticsLabel: 'Send now'),
+        ),
+        FloatingActionButton.extended(
+          onPressed: () => tapped.add('create'),
+          tooltip: 'Create a new order',
+          label: const Text('New order'),
+        ),
+      ]),
+    );
+
+    final elements = _list(_configuration);
+
+    expect(
+      elements.where((e) => e['type'] == 'IconButton').map((e) => e['text']),
+      ['Edit', 'Send'],
+    );
+    expect(_hasText(elements, 'New order'), isTrue);
+    for (final tooltip in [
+      'Edit the order',
+      'Send the order',
+      'Create a new order',
+    ]) {
+      expect(_hasText(elements, tooltip), isFalse);
+    }
+
+    for (final text in ['Edit', 'Send', 'New order']) {
+      await _tap(tester, text);
+    }
+    expect(tapped, ['edit', 'send', 'create']);
+  });
+
+  testWidgets("reports the tooltip in place of an icon's semanticLabel", (
+    tester,
+  ) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      _app([
+        IconButton(
+          onPressed: () => taps++,
+          tooltip: 'Remove',
+          icon: const Icon(Icons.delete, semanticLabel: 'Delete'),
+        ),
+      ]),
+    );
+
+    expect(_entry(_list(_configuration), 'IconButton')['text'], 'Remove');
+    await _tap(tester, 'Remove');
+    expect(taps, 1);
+  });
+
+  testWidgets('keeps the tooltip as the text while the tooltip shows', (
+    tester,
+  ) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      _app([
+        IconButton(
+          onPressed: () => taps++,
+          tooltip: 'Archive',
+          icon: const Icon(Icons.archive),
+        ),
+      ]),
+    );
+    await tester.longPress(find.byType(IconButton));
+    await tester.pump();
+    expect(find.text('Archive'), findsOneWidget);
+
+    expect(_entry(_list(_configuration), 'IconButton')['text'], 'Archive');
+    await _tap(tester, 'Archive');
+    expect(taps, 1);
   });
 
   testWidgets(

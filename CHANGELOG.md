@@ -1,6 +1,7 @@
 # Unreleased
 
 - Add output schemas and structured success results to MCP tools while preserving existing text and images.
+- Fix `tap(text:)` not finding an `IconButton` or `FloatingActionButton` by its tooltip with `marionette_material`: `get_interactive_elements` reports the tooltip as `text` when the button shows no text, also for `BackButton`, `CloseButton` and the drawer button of an `AppBar`. The tooltip takes the place of an `Icon`'s `semanticLabel`, which `tap(text:)` does not match. A button that shows text, such as an extended `FloatingActionButton` or a `Text` with a `semanticsLabel`, keeps reporting it
 - Add output schemas and structured success results to the `native_*` tools. `native_get_elements` and `native_wait_for` return the same object as their JSON text, `native_get_elements` with a `count`; `native_hide_keyboard` reports `wasShown`.
 - Upgrade `mcp_dart` to `^2.4.3` and use its fixed dynamic-tool removal on reconnect.
 - Fix MCP server shutdown leaving app connections open.

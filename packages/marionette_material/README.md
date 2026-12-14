@@ -45,7 +45,7 @@ MarionetteBinding.ensureInitialized(
 
 ## Supported widgets
 
-- `ElevatedButton`, `FilledButton`, `OutlinedButton`, `TextButton` and other `ButtonStyleButton` subclasses, `IconButton`, `FloatingActionButton` and `InkWell`
+- `ElevatedButton`, `FilledButton`, `OutlinedButton`, `TextButton` and other `ButtonStyleButton` subclasses, `IconButton`, `FloatingActionButton` and `InkWell`. An `IconButton` or `FloatingActionButton` that shows no text reports its `tooltip` as its text, so `tap(text:)` finds it by the tooltip
 - `DropdownButton`, `DropdownButtonFormField` and `PopupMenuButton`
 - `Slider`
 - `Checkbox`, `CheckboxListTile`, `Radio`, `RadioListTile` (also inside a `RadioGroup`), `Switch` and `SwitchListTile`
