@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:marionette_mcp/src/vm_service/vm_service_connector.dart';
-import 'package:marionette_mcp/src/vm_service/vm_service_context.dart';
+import 'package:marionette_mcp/marionette_mcp.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:test/test.dart';
 
@@ -158,9 +158,31 @@ void main() {
     final other = await FakeVmService.start();
     addTearDown(other.close);
 
+    await expectLater(
+      connector.connect(
+        vmService.uri,
+        timeout: const Duration(milliseconds: 300),
+      ),
+      throwsA(isA<TimeoutException>()),
+    );
+    await vmService.clientCloses.single.timeout(const Duration(seconds: 2));
+    expect(connector.isConnected, isFalse);
+
+    await connector.connect(other.uri);
+    expect(other.sockets, hasLength(1));
+    expect(connector.isConnected, isTrue);
+  });
+
+  test('an unanswered attempt closes its connection and leaves the next alone',
+      () async {
+    vmService.answerRequests = false;
+    final other = await FakeVmService.start();
+    addTearDown(other.close);
+
+    // The newer connect cancels the attempt before its deadline.
     final timedOut = expectLater(
       connector.connect(vmService.uri, timeout: const Duration(seconds: 3)),
-      throwsA(isA<TimeoutException>()),
+      throwsA(isA<StateError>()),
     );
     await vmService.requests.stream.firstWhere((method) => method == 'getVM');
     await connector.connect(other.uri);

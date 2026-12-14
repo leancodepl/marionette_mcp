@@ -5,15 +5,6 @@ import 'package:marionette_mcp/src/native_service/android_native_connector.dart'
 import 'package:marionette_mcp/src/native_service/ios_native_connector.dart';
 import 'package:marionette_mcp/src/native_service/native_connector.dart';
 import 'package:marionette_mcp/src/native_service/native_exceptions.dart';
-import 'package:marionette_mcp/src/native_service/tools/connection_tools.dart';
-import 'package:marionette_mcp/src/native_service/tools/gesture_tools.dart';
-import 'package:marionette_mcp/src/native_service/tools/inspection_tools.dart';
-import 'package:marionette_mcp/src/native_service/tools/keyboard_tools.dart';
-import 'package:marionette_mcp/src/native_service/tools/notification_tools.dart';
-import 'package:marionette_mcp/src/native_service/tools/screenshot_tools.dart';
-import 'package:marionette_mcp/src/native_service/tools/text_tools.dart';
-import 'package:marionette_mcp/src/session/step_logger.dart';
-import 'package:mcp_dart/mcp_dart.dart';
 
 export 'package:marionette_mcp/src/native_service/native_exceptions.dart'
     show NativeNotConnectedException;
@@ -38,10 +29,12 @@ Future<NativeConnector> _connectPlatform(
       NativePlatform.ios => IosNativeConnector.connect(udid: udid),
     };
 
-/// Context for managing the optional native automation session and
-/// registering native MCP tools.
+/// Context for managing the optional native automation session. Its MCP
+/// tools are registered by `registerNativeTools`.
 ///
-/// Independent of [VmServiceContext] — Flutter `connect` and
+/// The MCP server's `VmServiceContext` creates and disposes it when the
+/// native lane is on; the CLI owns its own. Its device session is separate
+/// from the Flutter VM-service connection: Flutter `connect` and
 /// `native_connect` can be used separately or together.
 final class NativeServiceContext {
   NativeServiceContext({
@@ -71,22 +64,6 @@ final class NativeServiceContext {
 
   /// Active native connector, or null when disconnected.
   NativeConnector? connector;
-
-  /// Registers all native-lane MCP tools with [server].
-  ///
-  /// Every call is recorded to the active session's steps.md through
-  /// [stepLogger] — the one the Flutter lane's `connect` opens a session in,
-  /// so both lanes log into the same run.
-  void registerTools(McpServer server, {required StepLogger stepLogger}) {
-    final loggedServer = LoggedMcpServer(server, stepLogger);
-    registerNativeConnectionTools(loggedServer, this);
-    registerNativeInspectionTools(loggedServer, this);
-    registerNativeGestureTools(loggedServer, this);
-    registerNativeTextTools(loggedServer, this);
-    registerNativeKeyboardTools(loggedServer, this);
-    registerNativeScreenshotTools(loggedServer, this);
-    registerNativeNotificationTools(loggedServer, this);
-  }
 
   /// Replaces any active session with a new one for [platform].
   ///

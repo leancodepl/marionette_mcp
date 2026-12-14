@@ -1,4 +1,4 @@
-import 'package:marionette_mcp/src/vm_service/vm_service_context.dart';
+import 'package:marionette_mcp/marionette_mcp.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:test/test.dart';
 
@@ -54,12 +54,12 @@ void main() {
   });
 
   test('connect rejects an unsupported required UI library', () async {
-    await expectLater(
-      callConnect(client, app.uri, requiredUiLibraries: ['swing_ui']),
-      throwsA(
-        isA<McpError>().having((e) => e.message, 'message', contains('one of')),
-      ),
-    );
+    // Current protocol versions report invalid arguments as a tool error.
+    final result =
+        await callConnect(client, app.uri, requiredUiLibraries: ['swing_ui']);
+
+    expect(result.isError, isTrue);
+    expect(_text(result), contains('one of'));
 
     expect(context.connector.isConnected, isFalse);
   });

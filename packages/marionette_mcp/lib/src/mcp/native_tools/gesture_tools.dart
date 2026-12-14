@@ -4,10 +4,10 @@ import 'package:marionette_mcp/src/native_service/native_connector.dart';
 import 'package:marionette_mcp/src/native_service/native_exceptions.dart';
 import 'package:marionette_mcp/src/native_service/native_selector.dart';
 import 'package:marionette_mcp/src/native_service/native_service_context.dart';
-import 'package:marionette_mcp/src/native_service/tools/arg_validation.dart';
-import 'package:marionette_mcp/src/native_service/tools/native_tool_runner.dart';
-import 'package:marionette_mcp/src/native_service/tools/selector_args.dart';
-import 'package:marionette_mcp/src/session/step_logger.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/native_tool_runner.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/selector_args.dart';
+import 'package:marionette_mcp/src/mcp/step_logging.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 const _defaultSwipeDistance = 400;

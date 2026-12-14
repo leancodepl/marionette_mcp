@@ -242,7 +242,7 @@ class MarionetteConfiguration {
   /// );
   /// ```
   ///
-  /// See https://github.com/leancodepl/marionette_mcp/blob/main/docs/session-reports.md
+  /// See https://marionette.leancode.co/docs/reports/
   final bool enableSessionReports;
 
   final List<_AdditionalWidgetSupport> _additionalWidgetSupport;

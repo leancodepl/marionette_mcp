@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:marionette_mcp/src/version.g.dart' as v;
-import 'package:marionette_mcp/src/vm_service/vm_service_context.dart';
+import 'package:marionette_mcp/marionette_mcp.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:test/test.dart';
 
@@ -15,6 +15,10 @@ class FakeVmService {
 
   /// The WebSockets clients opened, in order.
   final sockets = <WebSocket>[];
+
+  /// Per socket in [sockets], completes when the client closes it: the
+  /// server's read side ends once the client's close frame arrives.
+  final clientCloses = <Future<void>>[];
 
   /// Whether the server completes the WebSocket upgrade at all.
   bool acceptUpgrade = true;
@@ -87,7 +91,9 @@ class FakeVmService {
       compression: CompressionOptions.compressionOff,
     );
     sockets.add(socket);
-    socket.listen((data) async {
+    final clientClosed = Completer<void>();
+    clientCloses.add(clientClosed.future);
+    socket.listen(onDone: clientClosed.complete, (data) async {
       final request = jsonDecode(data as String) as Map<String, dynamic>;
       final method = request['method'] as String;
       receivedMethods.add(method);
@@ -216,7 +222,7 @@ Future<McpClient> startTools(VmServiceContext context) async {
       ),
     ),
   );
-  context.registerTools(server, enableNativeLane: false);
+  registerMcpTools(server, context: context);
   final toServer = StreamController<List<int>>();
   final toClient = StreamController<List<int>>();
   await server.connect(
