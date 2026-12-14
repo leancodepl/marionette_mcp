@@ -46,6 +46,8 @@ Marionette connects Claude Code, Cursor, Codex, Gemini CLI, Copilot or any MCP c
    dart pub global activate marionette_cli
    ```
 
+   Keep the bridge out of the app's own dependencies on Flutter 3.27: its `flutter_test` pins `meta` 1.15, which `mcp_dart` does not accept. The global install above works with every Flutter version the binding supports.
+
 3. Run the app with `flutter run` and paste the VM service URI it prints (`http://127.0.0.1:…/…=/`) into the prompt, or ask the agent to run the app itself:
 
    > Connect to http://127.0.0.1:9101/…=/. On Profile, a malformed email must show an error and keep Submit disabled, and a valid one must submit.
@@ -87,6 +89,9 @@ npx skills add leancodepl/marionette_mcp # without the Dart toolchain
 ```
 
 ## Documentation
+
+Contributors: see [Server and runtime architecture](https://github.com/leancodepl/marionette_mcp/blob/main/docs/architecture.md) for
+package boundaries, tool registration, resource ownership, and verification.
 
 | Page | What is inside |
 | --- | --- |

@@ -1,6 +1,6 @@
 import 'package:marionette_mcp/src/native_service/native_connector.dart';
 import 'package:marionette_mcp/src/native_service/native_service_context.dart';
-import 'package:marionette_mcp/src/native_service/tools/notification_tools.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/notification_tools.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:test/test.dart';
 

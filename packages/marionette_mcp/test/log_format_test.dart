@@ -1,5 +1,5 @@
 import 'package:logging/logging.dart' as logging;
-import 'package:marionette_mcp/src/mcp_server_runner.dart';
+import 'package:marionette_mcp/src/mcp/server_runner.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -1,4 +1,4 @@
-import 'package:marionette_mcp/src/native_service/tools/gesture_tools.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/gesture_tools.dart';
 import 'package:test/test.dart';
 
 void main() {

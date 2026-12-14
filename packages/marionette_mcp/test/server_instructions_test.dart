@@ -1,4 +1,4 @@
-import 'package:marionette_mcp/src/mcp_server_runner.dart';
+import 'package:marionette_mcp/src/mcp/mcp.dart';
 import 'package:test/test.dart';
 
 void main() {

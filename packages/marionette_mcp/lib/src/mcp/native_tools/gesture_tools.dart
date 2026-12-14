@@ -4,10 +4,11 @@ import 'package:marionette_mcp/src/native_service/native_connector.dart';
 import 'package:marionette_mcp/src/native_service/native_exceptions.dart';
 import 'package:marionette_mcp/src/native_service/native_selector.dart';
 import 'package:marionette_mcp/src/native_service/native_service_context.dart';
-import 'package:marionette_mcp/src/native_service/tools/arg_validation.dart';
-import 'package:marionette_mcp/src/native_service/tools/native_tool_runner.dart';
-import 'package:marionette_mcp/src/native_service/tools/selector_args.dart';
-import 'package:marionette_mcp/src/session/step_logger.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/native_tool_runner.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/selector_args.dart';
+import 'package:marionette_mcp/src/mcp/step_logging.dart';
+import 'package:marionette_mcp/src/mcp/tools/tool_results.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 const _defaultSwipeDistance = 400;
@@ -106,6 +107,7 @@ void registerNativeGestureTools(
           '$nativeSelectorRules '
           'Requires native_connect.',
       annotations: const ToolAnnotations(title: 'Native Tap'),
+      outputSchema: messageOutputSchema,
       inputSchema: ToolInputSchema(
         properties: {
           ...nativeSelectorProperties(),
@@ -123,6 +125,7 @@ void registerNativeGestureTools(
           'something appears, use native_scroll. '
           'Requires native_connect.',
       annotations: const ToolAnnotations(title: 'Native Swipe'),
+      outputSchema: messageOutputSchema,
       inputSchema: ToolInputSchema(
         properties: {
           'startX': JsonSchema.number(description: 'Finger start X.'),
@@ -157,6 +160,7 @@ void registerNativeGestureTools(
           'error when the content no longer moves (end of the list). '
           'Requires native_connect.',
       annotations: const ToolAnnotations(title: 'Native Scroll'),
+      outputSchema: messageOutputSchema,
       inputSchema: ToolInputSchema(
         properties: {
           'direction': JsonSchema.string(
@@ -283,24 +287,15 @@ Future<CallToolResult> handleNativeTap(
     final point = target.point;
     if (point != null) {
       await connector.tapAt(point.x, point.y);
-      return CallToolResult(
-        content: [
-          TextContent(text: 'Successfully tapped at (${point.x}, ${point.y})'),
-        ],
-      );
+      return messageResult('Successfully tapped at (${point.x}, ${point.y})');
     }
 
     // A disabled element fails: a tap on it would do nothing, or land on a
     // sheet covering it.
     final element = await selectEnabledElement(connector, target.selector);
     await connector.tapElement(element);
-    return CallToolResult(
-      content: [
-        TextContent(
-          text: 'Successfully tapped native element '
-              '${target.selector.describe()}',
-        ),
-      ],
+    return messageResult(
+      'Successfully tapped native element ${target.selector.describe()}',
     );
   });
 }
@@ -345,13 +340,8 @@ Future<CallToolResult> handleNativeSwipe(
       endY: endY,
       durationMs: durationMs,
     );
-    return CallToolResult(
-      content: [
-        TextContent(
-          text: 'Successfully swiped from ($startX, $startY) to '
-              '($endX, $endY)',
-        ),
-      ],
+    return messageResult(
+      'Successfully swiped from ($startX, $startY) to ($endX, $endY)',
     );
   });
 }
@@ -498,13 +488,9 @@ Future<CallToolResult> handleNativeScroll(
       );
       final travelled = (endpoints.endX - endpoints.startX).abs() +
           (endpoints.endY - endpoints.startY).abs();
-      return CallToolResult(
-        content: [
-          TextContent(
-            text: 'Successfully swiped ${scroll.direction.name} $inArea '
-                '(distance=$travelled)',
-          ),
-        ],
+      return messageResult(
+        'Successfully swiped ${scroll.direction.name} $inArea '
+        '(distance=$travelled)',
       );
     }
 
@@ -534,12 +520,9 @@ Future<CallToolResult> _scrollUntilFound(
   var unchangedSwipes = 0;
   for (var swipes = 0;; swipes++) {
     if (current.any((e) => e.isVisible && target.matches(e))) {
-      return CallToolResult(content: [
-        TextContent(
-          text:
-              'Found native element ${target.describe()} after $swipes swipe(s)',
-        ),
-      ]);
+      return messageResult(
+        'Found native element ${target.describe()} after $swipes swipe(s)',
+      );
     }
     if (swipes == scroll.maxSwipes) {
       throw NativeElementNotFoundException(
