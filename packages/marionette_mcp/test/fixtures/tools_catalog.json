@@ -1,17 +1,29 @@
 [
   {
     "name": "connect",
-    "description": "Connects to a Flutter app via its VM service URI. This must be called before using any other tools. The VM service URI is typically in the format ws://127.0.0.1:PORT/ws and can be found in the Flutter app output when running in debug mode. If the app enabled session reports (MarionetteConfiguration.enableSessionReports), this also opens a fresh session directory under .marionette/sessions/ where the step log and screenshots for this run are kept.",
+    "description": "Connects to a Flutter app via its VM service URI. This must be called before using any other tools. Pass the VM service URI as `flutter run` prints it (http://127.0.0.1:PORT/TOKEN=/); its ws://\u2026/ws form and a DevTools link work as well. If the app enabled session reports (MarionetteConfiguration.enableSessionReports), this also opens a fresh session directory under .marionette/sessions/ where the step log and screenshots for this run are kept.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "uri": {
-          "description": "VM service URI (e.g., ws://127.0.0.1:8181/ws). This is printed in the Flutter app console when running in debug mode.",
+          "description": "VM service URI as `flutter run` prints it (e.g., http://127.0.0.1:8181/AbC=/), or its ws://\u2026/ws form.",
           "type": "string"
         },
         "session_title": {
           "description": "A short title for this run, e.g. \"profile validation\". Keep it under ~60 characters \u2014 longer is truncated. Ignored unless the app enabled session reports. Slugified and timestamped into the session directory name. Purely a human-readable label \u2014 every connect opens its own fresh session directory, even if this matches an earlier title. Falls back to \"run-<timestamp>\" when omitted.",
           "type": "string"
+        },
+        "required_ui_libraries": {
+          "description": "The extracted UI libraries the app uses, as found by checking its active entrypoint's source imports, not its lockfile: a library a dependency loads needs no integration. connect then reports whether the app configures their Marionette integrations. Omit when the source was not checked; pass [] when it uses none.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "material_ui",
+              "cupertino_ui"
+            ]
+          },
+          "uniqueItems": true
         },
         "session_dir": {
           "description": "Base directory .marionette/sessions/ is created under. Overrides the MARIONETTE_SESSION_DIR environment variable. Only needed when the MCP client hasn't set that variable and the process's working directory isn't the project root.",
@@ -53,7 +65,7 @@
   },
   {
     "name": "get_interactive_elements",
-    "description": "Returns a list of all interactive elements currently visible in the Flutter app UI tree. Each element includes its type, text content (if any), key (if any), and other identifying properties. This is useful for understanding what can be interacted with in the app. Style, decoration and colour blobs are never reported. Set compaction to \"compact\" (the default for most apps) to also drop rendering details no interaction tool reads (textAlign, softWrap, overflow, font metrics, \u2026), report visible only when an element is not visible, round bounds to whole logical pixels, and drop a Text element's duplicated data field \u2014 much more token-efficient for agent loops. Set compaction to \"none\" to force the full payload. Omit compaction to use the app's MarionetteConfiguration.compaction default. Requires an active connection established via connect.",
+    "description": "Returns a list of all interactive elements currently visible in the Flutter app UI tree, one line per element. Each element includes its type, text content (if any), key (if any), and other identifying properties. This is useful for understanding what can be interacted with in the app. Inside a value a line break prints as \\n, a carriage return as \\r and a backslash as \\\\: unescape them before you pass a copied value back as a selector. A control such as a button or list tile reports the labels of its children as its text. When that text joins several labels (usually printed with \\n between them), comes from a Semantics label, or includes the content of a WidgetSpan (\"Hi Bob\" from Text.rich with WidgetSpan(child: Text(\"Bob\"))), it is for discovery only and the text matcher does not match it: select the element by key, identifier, the text of one visible Text widget, or coordinates. Style, decoration and colour blobs are never reported. Set compaction to \"compact\" (the default for most apps) to also drop icon-font glyphs and rendering details no interaction tool reads (textAlign, softWrap, overflow, font metrics, \u2026), report visible only when an element is not visible, round bounds to whole logical pixels, and drop a Text element's duplicated data field \u2014 much more token-efficient for agent loops. Set compaction to \"none\" to force the full payload. Omit compaction to use the app's MarionetteConfiguration.compaction default. On Android and iOS, when the app is not in front (a system dialog, the notification shade, a biometric prompt, a browser or a native screen covers it) the result starts with a warning: the listed widgets may not be reachable. Requires an active connection established via connect.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -65,7 +77,7 @@
           }
         },
         "compaction": {
-          "description": "How much to reduce the payload. \"compact\" drops rendering details, font metrics, a Text element's duplicated data, rounds bounds to whole logical pixels, and reports visible only when false. \"none\" forces the full payload. Omit to use the app's MarionetteConfiguration.compaction default.",
+          "description": "How much to reduce the payload. \"compact\" drops icon-font glyphs, rendering details, font metrics, a Text element's duplicated data, rounds bounds to whole logical pixels, and reports visible only when false. \"none\" forces the full payload. Omit to use the app's MarionetteConfiguration.compaction default.",
           "type": "string",
           "enum": [
             "none",
@@ -312,7 +324,7 @@
   },
   {
     "name": "long_press",
-    "description": "Simulates a long press gesture on an element in the Flutter app. This is useful for triggering context menus, reorderable lists, or any widget that responds to long press. You can match elements by their key, identifier, text, type, or coordinates. An optional duration parameter controls how long the press is held (default: 600ms). Requires an active connection established via connect.",
+    "description": "Simulates a long press gesture on an element in the Flutter app. This is useful for triggering context menus or any widget that responds to long press; to drag after the press, use swipe with hold_duration. You can match elements by their key, identifier, text, type, or coordinates. An optional duration parameter controls how long the press is held (default: 600ms). Requires an active connection established via connect.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -376,7 +388,7 @@
   },
   {
     "name": "swipe",
-    "description": "Simulates a swipe/drag gesture on the Flutter app. Supports two modes: 1. Element-based: provide key, identifier, or text to identify the element, plus a direction (left, right, up, down) and optional distance in pixels (default 200). 2. Coordinate-based: provide startX, startY, endX, endY for precise control. Useful for interacting with PageView, Dismissible, Drawer, Slider, and other swipe-based widgets. Requires an active connection established via connect.",
+    "description": "Simulates a swipe/drag gesture on the Flutter app. Supports two modes: 1. Element-based: provide key, identifier, or text to identify the element, plus a direction (left, right, up, down) and optional distance in pixels (default 200). 2. Coordinate-based: provide startX, startY, endX, endY for precise control. Useful for interacting with PageView, Dismissible, Drawer, Slider, and other swipe-based widgets. In both modes, set hold_duration to hold the pointer down before it moves, for widgets that start a drag on long press, such as ReorderableListView items on Android and iOS. Requires an active connection established via connect.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -414,6 +426,10 @@
         },
         "endY": {
           "description": "End Y coordinate for coordinate-based swipe.",
+          "type": "number"
+        },
+        "hold_duration": {
+          "description": "How long to hold the pointer down before it moves, in milliseconds. No hold when omitted.",
           "type": "number"
         },
         "ancestor_keys": {

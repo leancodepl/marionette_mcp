@@ -3,24 +3,42 @@ import 'package:marionette_mcp/src/formatting.dart';
 import 'package:marionette_mcp/src/mcp/tools/tool_runner.dart';
 import 'package:marionette_mcp/src/session/screenshot_service.dart';
 import 'package:marionette_mcp/src/session/session.dart';
+import 'package:marionette_mcp/src/vm_service/ui_support_library.dart';
 import 'package:marionette_mcp/src/vm_service/vm_service_connector.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 import 'base_tool.dart';
 
+/// How `connect` takes the UI libraries a source preflight confirmed, for
+/// the UI integration status.
+const uiSupportScopeHint =
+    'call connect again with them in required_ui_libraries';
+
 /// MCP tool `get_interactive_elements`.
+///
+/// [nativeElements] names the tool that reads a covered screen; null when the
+/// native lane is off. [requiredUiLibraries] gives the scope `connect` took
+/// from a source preflight; the listing warns when the app lacks one of its
+/// integrations.
 class GetInteractiveElementsTool extends BaseTool {
-  GetInteractiveElementsTool(this.connector, this.logger);
+  GetInteractiveElementsTool(
+    this.connector,
+    this.logger, {
+    required this.nativeElements,
+    required this.requiredUiLibraries,
+  });
 
   final VmServiceConnector connector;
   final logging.Logger logger;
+  final String? nativeElements;
+  final Set<UiSupportLibrary>? Function() requiredUiLibraries;
 
   @override
   String get name => 'get_interactive_elements';
 
   @override
   String get description =>
-      'Returns a list of all interactive elements currently visible in the Flutter app UI tree. Each element includes its type, text content (if any), key (if any), and other identifying properties. This is useful for understanding what can be interacted with in the app. Style, decoration and colour blobs are never reported. Set compaction to "compact" (the default for most apps) to also drop rendering details no interaction tool reads (textAlign, softWrap, overflow, font metrics, …), report visible only when an element is not visible, round bounds to whole logical pixels, and drop a Text element\'s duplicated data field — much more token-efficient for agent loops. Set compaction to "none" to force the full payload. Omit compaction to use the app\'s MarionetteConfiguration.compaction default. Requires an active connection established via connect.';
+      'Returns a list of all interactive elements currently visible in the Flutter app UI tree, one line per element. Each element includes its type, text content (if any), key (if any), and other identifying properties. This is useful for understanding what can be interacted with in the app. Inside a value a line break prints as \\n, a carriage return as \\r and a backslash as \\\\: unescape them before you pass a copied value back as a selector. A control such as a button or list tile reports the labels of its children as its text. When that text joins several labels (usually printed with \\n between them), comes from a Semantics label, or includes the content of a WidgetSpan ("Hi Bob" from Text.rich with WidgetSpan(child: Text("Bob"))), it is for discovery only and the text matcher does not match it: select the element by key, identifier, the text of one visible Text widget, or coordinates. Style, decoration and colour blobs are never reported. Set compaction to "compact" (the default for most apps) to also drop icon-font glyphs and rendering details no interaction tool reads (textAlign, softWrap, overflow, font metrics, …), report visible only when an element is not visible, round bounds to whole logical pixels, and drop a Text element\'s duplicated data field — much more token-efficient for agent loops. Set compaction to "none" to force the full payload. Omit compaction to use the app\'s MarionetteConfiguration.compaction default. On Android and iOS, when the app is not in front (a system dialog, the notification shade, a biometric prompt, a browser or a native screen covers it) the result starts with a warning: the listed widgets may not be reachable${nativeElements == null ? '' : ' — use $nativeElements'}. Requires an active connection established via connect.';
 
   @override
   ToolAnnotations get annotations => const ToolAnnotations(
@@ -39,6 +57,10 @@ class GetInteractiveElementsTool extends BaseTool {
             ),
           ),
           'count': JsonSchema.integer(),
+          'warnings': JsonSchema.array(
+            items: JsonSchema.string(),
+            description: 'Covered-app and UI integration warnings.',
+          ),
         },
         required: ['elements', 'count'],
       );
@@ -52,7 +74,7 @@ class GetInteractiveElementsTool extends BaseTool {
           ),
           'compaction': JsonSchema.string(
             description:
-                'How much to reduce the payload. "compact" drops rendering details, font metrics, a Text element\'s duplicated data, rounds bounds to whole logical pixels, and reports visible only when false. "none" forces the full payload. Omit to use the app\'s MarionetteConfiguration.compaction default.',
+                'How much to reduce the payload. "compact" drops icon-font glyphs, rendering details, font metrics, a Text element\'s duplicated data, rounds bounds to whole logical pixels, and reports visible only when false. "none" forces the full payload. Omit to use the app\'s MarionetteConfiguration.compaction default.',
             enumValues: supportedCompactionModes.toList(),
           ),
         },
@@ -78,8 +100,18 @@ class GetInteractiveElementsTool extends BaseTool {
       );
       final elements = response['elements'] as List<dynamic>;
 
-      final buffer = StringBuffer()
-        ..writeln('Found ${elements.length} interactive element(s):\n');
+      final warnings = [
+        if (coveredAppWarning(response, nativeElements: nativeElements)
+            case final warning?)
+          warning,
+        if (await _uiSupportWarning(requiredUiLibraries()) case final warning?)
+          warning,
+      ];
+      final buffer = StringBuffer();
+      for (final warning in warnings) {
+        buffer.writeln('$warning\n');
+      }
+      buffer.writeln('Found ${elements.length} interactive element(s):\n');
 
       for (final element in elements) {
         buffer.writeln(formatElement(element as Map<String, dynamic>));
@@ -87,9 +119,33 @@ class GetInteractiveElementsTool extends BaseTool {
 
       return CallToolResult(
         content: [TextContent(text: buffer.toString())],
-        structuredContent: {'elements': elements, 'count': elements.length},
+        structuredContent: {
+          'elements': elements,
+          'count': elements.length,
+          if (warnings.isNotEmpty) 'warnings': warnings,
+        },
       );
     });
+  }
+}
+
+/// The listing's warning about the app's UI integrations against
+/// [requiredUiLibraries]. Null without a confirmed scope, which `connect`
+/// already reported on, and when the scope is covered.
+extension on GetInteractiveElementsTool {
+  Future<String?> _uiSupportWarning(
+    Set<UiSupportLibrary>? requiredUiLibraries,
+  ) async {
+    if (requiredUiLibraries == null) return null;
+    try {
+      final report = await connector.inspectUiSupport(
+        requiredLibraries: requiredUiLibraries,
+      );
+      return uiSupportWarning(report, scopeHint: uiSupportScopeHint);
+    } catch (err) {
+      logger.warning('Failed to check UI integrations', err);
+      return 'Warning: could not check UI integrations: $err';
+    }
   }
 }
 

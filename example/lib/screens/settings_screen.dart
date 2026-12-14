@@ -22,14 +22,6 @@ class SettingsScreen extends StatelessWidget {
           ),
           const Divider(),
           ListTile(
-            leading: const Icon(Icons.notifications_outlined),
-            title: const Text('Notifications'),
-            subtitle: const Text('Manage notification preferences'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.go('/settings/notifications'),
-          ),
-          const Divider(),
-          ListTile(
             leading: const Icon(Icons.swipe_outlined),
             title: const Text('Page View'),
             subtitle: const Text('Horizontal swipe between pages'),
@@ -43,6 +35,14 @@ class SettingsScreen extends StatelessWidget {
             subtitle: const Text('Swipe to dismiss list items'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.go('/settings/dismissible'),
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.reorder),
+            title: const Text('Reorderable List'),
+            subtitle: const Text('Long press and drag to reorder items'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.go('/settings/reorderable-list'),
           ),
           const Divider(),
           ListTile(
@@ -75,6 +75,14 @@ class SettingsScreen extends StatelessWidget {
             subtitle: const Text('Design-system and generic widgets'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.go('/settings/custom-widgets'),
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.toggle_on_outlined),
+            title: const Text('Toggles'),
+            subtitle: const Text('Checkboxes, switches and radios'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.go('/settings/toggles'),
           ),
           const Divider(),
           const ListTile(

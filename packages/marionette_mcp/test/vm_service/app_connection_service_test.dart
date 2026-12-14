@@ -281,7 +281,10 @@ class _Connector extends VmServiceConnector {
   int configurationReads = 0;
 
   @override
-  Future<void> connect(String uri) async {
+  Future<void> connect(
+    String uri, {
+    Duration timeout = VmServiceConnector.defaultConnectTimeout,
+  }) async {
     if (connectError case final error?) throw error;
     await open?.call();
   }

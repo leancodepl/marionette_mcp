@@ -1,7 +1,30 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:marionette_flutter/src/binding/marionette_control_kind.dart';
+import 'package:marionette_flutter/src/binding/marionette_ui_library.dart';
 import 'package:marionette_flutter/src/services/log_collector.dart';
 
-/// How much `get_interactive_elements` reduces its per-element payload.
+class _AdditionalWidgetSupport {
+  const _AdditionalWidgetSupport({
+    required this.library,
+    required this.isInteractiveElement,
+    required this.shouldStopTraversalAtElement,
+    required this.extractText,
+    required this.controlKind,
+    required this.extractFieldLabel,
+  });
+
+  final MarionetteUiLibrary library;
+  final bool Function(Element element) isInteractiveElement;
+  final bool Function(Element element) shouldStopTraversalAtElement;
+  final String? Function(Element element) extractText;
+  final MarionetteControlKind? Function(Element element) controlKind;
+  final String? Function(Element element) extractFieldLabel;
+}
+
+/// How much `get_interactive_elements` reduces its payload. [compact] can also
+/// leave out an element whose only content is an icon-font glyph: text made
+/// only of Unicode private-use characters (see [compact]).
 ///
 /// Every level reports only primitive-valued properties — `ButtonStyle`,
 /// `TextStyle`, `InputDecoration` and colour blobs never reach the agent,
@@ -16,11 +39,18 @@ enum CompactionMode {
   /// Report every primitive property the widget declares.
   none,
 
-  /// Additionally drop rendering details no interaction tool reads
-  /// (`textAlign`, `softWrap`, `overflow`, …) and the text-style primitives a
-  /// `Text` inlines, drop `Text`'s `data` when it repeats `text`, round
-  /// `bounds` to whole logical pixels, and report `visible` only when an
+  /// Additionally drop icon-font glyphs, rendering details no interaction tool
+  /// reads (`textAlign`, `softWrap`, `overflow`, …) and the text-style
+  /// primitives a `Text` inlines, drop `Text`'s `data` when it repeats `text`,
+  /// round `bounds` to whole logical pixels, and report `visible` only when an
   /// element is not visible.
+  ///
+  /// A glyph is text made only of Unicode private-use characters, which is how
+  /// an icon font draws an `Icon`. An element whose only content is a glyph is
+  /// left out, so an `Icon` outside an interactive widget is not listed as a
+  /// `RichText`. A key or a Semantics identifier on the element keeps it
+  /// listed. An `Icon`'s `semanticLabel` is reported as `text` by the
+  /// `Semantics` widget that the `Icon` wraps around the glyph.
   compact,
 }
 
@@ -39,40 +69,29 @@ enum CompactionMode {
 /// redirect interactions to the wrapper node.
 class MarionetteConfiguration {
   const MarionetteConfiguration({
-    @Deprecated(
-      'Use isInteractiveElement instead. '
-      'It will be removed in a future release.',
-    )
-    this.isInteractiveWidget,
     this.isInteractiveElement,
-    @Deprecated(
-      'Use shouldStopTraversalAtElement instead. '
-      'It will be removed in a future release.',
-    )
-    this.shouldStopTraversal,
     this.shouldStopTraversalAtElement,
     this.extractText,
+    this.controlKind,
+    this.extractFieldLabel,
     this.maxScreenshotSize = const Size(2000, 2000),
     this.compaction = CompactionMode.compact,
     this.logCollector,
     this.enableSessionReports = false,
-  });
+  }) : _additionalWidgetSupport = const [];
 
-  /// Determines if an app-specific widget type is interactive.
-  ///
-  /// This is called only after checking built-in Flutter widgets.
-  /// Return true for custom widgets that should be included
-  /// in the interactive elements tree (e.g., custom buttons, text fields).
-  ///
-  /// A [Type] can only be compared with `==`, so this callback can't match
-  /// generic widgets (`DsSelect<String>`), subclasses, or decide per
-  /// instance. Use [isInteractiveElement] instead. While both are set, a
-  /// widget is interactive when either of them returns true.
-  @Deprecated(
-    'Use isInteractiveElement instead. '
-    'It will be removed in a future release.',
-  )
-  final bool Function(Type type)? isInteractiveWidget;
+  MarionetteConfiguration._({
+    required this.isInteractiveElement,
+    required this.shouldStopTraversalAtElement,
+    required this.extractText,
+    required this.controlKind,
+    required this.extractFieldLabel,
+    required this.maxScreenshotSize,
+    required this.compaction,
+    required this.logCollector,
+    required this.enableSessionReports,
+    required List<_AdditionalWidgetSupport> additionalWidgetSupport,
+  }) : _additionalWidgetSupport = List.unmodifiable(additionalWidgetSupport);
 
   /// Determines if an app-specific widget is interactive.
   ///
@@ -96,26 +115,11 @@ class MarionetteConfiguration {
   /// ```
   final bool Function(Element element)? isInteractiveElement;
 
-  /// Determines if traversal should stop at an app-specific widget type.
-  ///
-  /// This is called only after checking built-in Flutter widgets.
-  /// Return true for custom widgets that should stop tree traversal.
-  ///
-  /// A [Type] can only be compared with `==`, so this callback can't match
-  /// generic widgets, subclasses, or decide per instance. Use
-  /// [shouldStopTraversalAtElement] instead. While both are set, traversal
-  /// stops when either of them returns true.
-  @Deprecated(
-    'Use shouldStopTraversalAtElement instead. '
-    'It will be removed in a future release.',
-  )
-  final bool Function(Type type)? shouldStopTraversal;
-
   /// Determines if traversal should stop at an app-specific widget.
   ///
   /// This is called only after checking built-in Flutter widgets.
-  /// Return true for custom widgets whose descendants should be skipped
-  /// during tree traversal. The widget itself is still discovered.
+  /// Return true for custom widgets whose descendants (except toggles) should
+  /// be skipped during tree traversal. The widget itself is still discovered.
   ///
   /// The callback receives the [Element], so it can match generic widgets
   /// and class hierarchies with an `is` check on `element.widget`, or decide
@@ -137,7 +141,9 @@ class MarionetteConfiguration {
   ///    parameter.
   ///
   /// This callback is called only after checking built-in Flutter widgets
-  /// (Text, RichText, EditableText, TextField, TextFormField).
+  /// (Text, RichText, EditableText, TextField, TextFormField). For a text
+  /// field built without a controller, it runs before the fallback that
+  /// reports the typed text, so the text it returns wins.
   /// Return the text content of your custom widgets, or null if not applicable.
   ///
   /// Example:
@@ -152,6 +158,21 @@ class MarionetteConfiguration {
   /// )
   /// ```
   final String? Function(Element element)? extractText;
+
+  /// Tells which typed control an app-specific widget is, so discovery reads
+  /// its value or state as for a built-in text field, toggle or radio.
+  /// Return null if not applicable.
+  ///
+  /// It runs before the rules of the optional UI integrations, so the kind it
+  /// returns wins.
+  final MarionetteControlKind? Function(Element element)? controlKind;
+
+  /// Extracts the label of an app-specific text field, which discovery
+  /// reports apart from the field's value. Return null if not applicable.
+  ///
+  /// It runs before the rules of the optional UI integrations, so the label
+  /// it returns wins.
+  final String? Function(Element element)? extractFieldLabel;
 
   /// Maximum size for screenshots in physical pixels.
   ///
@@ -224,57 +245,119 @@ class MarionetteConfiguration {
   /// See https://marionette.leancode.co/docs/reports/
   final bool enableSessionReports;
 
+  final List<_AdditionalWidgetSupport> _additionalWidgetSupport;
+
+  /// The optional UI rules actively composed into this configuration.
+  Set<MarionetteUiLibrary> get uiLibraries => Set.unmodifiable({
+        for (final library in MarionetteUiLibrary.values)
+          if (_additionalWidgetSupport.any(
+            (support) => support.library == library,
+          ))
+            library,
+      });
+
+  /// Composes typed rules for one optional UI library into this configuration.
+  /// Reapplying the same library is idempotent.
+  MarionetteConfiguration withAdditionalWidgetSupport({
+    required MarionetteUiLibrary library,
+    required bool Function(Element element) isInteractiveElement,
+    required bool Function(Element element) shouldStopTraversalAtElement,
+    required String? Function(Element element) extractText,
+    required MarionetteControlKind? Function(Element element) controlKind,
+    required String? Function(Element element) extractFieldLabel,
+  }) {
+    if (uiLibraries.contains(library)) return this;
+    return MarionetteConfiguration._(
+      isInteractiveElement: this.isInteractiveElement,
+      shouldStopTraversalAtElement: this.shouldStopTraversalAtElement,
+      extractText: this.extractText,
+      controlKind: this.controlKind,
+      extractFieldLabel: this.extractFieldLabel,
+      maxScreenshotSize: maxScreenshotSize,
+      compaction: compaction,
+      logCollector: logCollector,
+      enableSessionReports: enableSessionReports,
+      additionalWidgetSupport: [
+        ..._additionalWidgetSupport,
+        _AdditionalWidgetSupport(
+          library: library,
+          isInteractiveElement: isInteractiveElement,
+          shouldStopTraversalAtElement: shouldStopTraversalAtElement,
+          extractText: extractText,
+          controlKind: controlKind,
+          extractFieldLabel: extractFieldLabel,
+        ),
+      ],
+    );
+  }
+
   /// Checks if an element's widget is interactive (built-in + custom).
   bool isElementInteractive(Element element) {
-    final widget = element.widget;
-    return _isBuiltInInteractiveWidget(widget) ||
-        // ignore: deprecated_member_use_from_same_package
-        (isInteractiveWidget?.call(widget.runtimeType) ?? false) ||
-        (isInteractiveElement?.call(element) ?? false);
+    return _isBuiltInInteractiveWidget(element.widget) ||
+        (isInteractiveElement?.call(element) ?? false) ||
+        _additionalWidgetSupport.any(
+          (support) => support.isInteractiveElement(element),
+        );
   }
 
   /// Returns whether traversal should stop at the given element.
   bool shouldStopAtElement(Element element) {
-    final widget = element.widget;
-    return _isBuiltInStopWidget(widget) ||
-        // ignore: deprecated_member_use_from_same_package
-        (shouldStopTraversal?.call(widget.runtimeType) ?? false) ||
-        (shouldStopTraversalAtElement?.call(element) ?? false);
+    return _isBuiltInStopWidget(element.widget) ||
+        shouldAppStopAtElement(element) ||
+        _additionalWidgetSupport.any(
+          (support) => support.shouldStopTraversalAtElement(element),
+        );
   }
 
-  /// Checks if a widget type is interactive (built-in + custom).
-  ///
-  /// Compares types exactly, so it doesn't recognize generic built-in widgets
-  /// such as `DropdownButton<String>`, or subclasses. Ignores
-  /// [isInteractiveElement].
-  @Deprecated(
-    'Use isElementInteractive instead. '
-    'It will be removed in a future release.',
-  )
-  bool isInteractiveWidgetType(Type type) {
-    return _isBuiltInInteractiveType(type) ||
-        // ignore: deprecated_member_use_from_same_package
-        (isInteractiveWidget?.call(type) ?? false);
-  }
-
-  /// Returns whether traversal should stop at the given widget type.
-  ///
-  /// Compares types exactly, so it doesn't recognize generic built-in widgets
-  /// or subclasses. Ignores [shouldStopTraversalAtElement].
-  @Deprecated(
-    'Use shouldStopAtElement instead. '
-    'It will be removed in a future release.',
-  )
-  bool shouldStopAtType(Type type) {
-    return _isBuiltInStopType(type) ||
-        // ignore: deprecated_member_use_from_same_package
-        (shouldStopTraversal?.call(type) ?? false);
-  }
+  /// Returns whether the app's own [shouldStopTraversalAtElement] stops
+  /// traversal at the given element.
+  bool shouldAppStopAtElement(Element element) =>
+      shouldStopTraversalAtElement?.call(element) ?? false;
 
   /// Extracts text from a widget (built-in + custom).
   String? extractTextFromWidget(Element element) {
-    final builtInText = _extractBuiltInText(element.widget);
-    return builtInText ?? extractText?.call(element);
+    final typedKind = controlKindFor(element);
+    if (typedKind != null) {
+      return _extractAppText(element) ??
+          _extractBuiltInText(element.widget) ??
+          (typedKind == MarionetteControlKind.textField
+              ? _extractEditableTextValue(element)
+              : _extractControllerlessFieldText(element));
+    }
+    // The controller-less field fallback comes last so an app's own
+    // extractText for such a field (e.g. one returning its label) still wins.
+    return _extractBuiltInText(element.widget) ??
+        _extractAppText(element) ??
+        _extractControllerlessFieldText(element);
+  }
+
+  MarionetteControlKind? controlKindFor(Element element) =>
+      _firstRuleResult(element, controlKind, (support) => support.controlKind);
+
+  String? fieldLabelFor(Element element) => _firstRuleResult(
+        element,
+        extractFieldLabel,
+        (support) => support.extractFieldLabel,
+      );
+
+  String? _extractAppText(Element element) =>
+      _firstRuleResult(element, extractText, (support) => support.extractText);
+
+  /// The first non-null result of the app's [appRule], then of each
+  /// integration's rule, in the order the integrations were composed.
+  T? _firstRuleResult<T extends Object>(
+    Element element,
+    T? Function(Element element)? appRule,
+    T? Function(Element element) Function(_AdditionalWidgetSupport support)
+        integrationRule,
+  ) {
+    final appResult = appRule?.call(element);
+    if (appResult != null) return appResult;
+    for (final support in _additionalWidgetSupport) {
+      final result = integrationRule(support)(element);
+      if (result != null) return result;
+    }
+    return null;
   }
 
   // Built-in Flutter widget support
@@ -286,6 +369,9 @@ class MarionetteConfiguration {
     return switch (widget) {
       Checkbox() ||
       CheckboxListTile() ||
+      CupertinoCheckbox() ||
+      CupertinoRadio() ||
+      CupertinoSwitch() ||
       DropdownButton() ||
       DropdownButtonFormField() ||
       FloatingActionButton() ||
@@ -331,36 +417,29 @@ class MarionetteConfiguration {
         (_isBuiltInInteractiveWidget(widget) || widget is Text);
   }
 
-  // Exact type comparisons used only by the deprecated Type-based methods.
-  // Remove together with them.
-
-  static bool _isBuiltInInteractiveType(Type type) {
-    return type == Checkbox ||
-        type == CheckboxListTile ||
-        type == DropdownButton ||
-        type == DropdownButtonFormField ||
-        type == ElevatedButton ||
-        type == FilledButton ||
-        type == FloatingActionButton ||
-        type == GestureDetector ||
-        type == IconButton ||
-        type == InkWell ||
-        type == OutlinedButton ||
-        type == PopupMenuButton ||
-        type == Radio ||
-        type == RadioListTile ||
-        type == Slider ||
-        type == Switch ||
-        type == SwitchListTile ||
-        type == TextButton ||
-        type == TextField ||
-        type == TextFormField ||
-        type == ButtonStyleButton;
+  /// A `TextField`/`TextFormField` built without a `controller` creates one
+  /// internally, so the typed value lives only on the inner [EditableText].
+  static String? _extractControllerlessFieldText(Element element) {
+    final widget = element.widget;
+    if (widget is! TextField && widget is! TextFormField) return null;
+    return _extractEditableTextValue(element);
   }
 
-  static bool _isBuiltInStopType(Type type) {
-    return (type != GestureDetector && type != InkWell) &&
-        (_isBuiltInInteractiveType(type) || type == Text);
+  /// The value of the first [EditableText] below [element].
+  static String? _extractEditableTextValue(Element element) {
+    String? found;
+    void visit(Element child) {
+      if (found != null) return;
+      final inner = child.widget;
+      if (inner is EditableText) {
+        found = inner.controller.text;
+        return;
+      }
+      child.visitChildren(visit);
+    }
+
+    element.visitChildren(visit);
+    return found;
   }
 
   static String? _extractBuiltInText(Widget widget) {

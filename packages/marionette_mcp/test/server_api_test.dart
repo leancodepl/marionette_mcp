@@ -16,18 +16,29 @@ void main() {
         () async {
       final client = McpClient(
         const Implementation(name: 'marionette-api-test', version: '1'),
-        options: McpClientOptions(protocol: protocol),
+        options: McpClientOptions(
+          protocol: protocol,
+          // `dart run` compiles the server before it can answer discovery.
+          legacyDiscoveryTimeout: const Duration(seconds: 30),
+        ),
       );
       final transport = StdioClientTransport(StdioServerParameters(
         command: Platform.resolvedExecutable,
-        args: ['run', 'bin/marionette_mcp.dart', '--log-level', 'SEVERE'],
+        args: [
+          'run',
+          'bin/marionette_mcp.dart',
+          '--log-level',
+          'SEVERE',
+          '--no-native',
+        ],
         restartOnUnexpectedExit: false,
       ));
       addTearDown(client.close);
       await client.connect(transport);
 
-      // Captured from the original 0.7.0 server with mcp_dart 2.4.3, before
-      // changing any registrations. This is the client-visible contract.
+      // Captured from the 1.0.0 server (--no-native) with mcp_dart 2.4.3,
+      // before changing any registrations. The native lane's tools have no
+      // structured results yet. This is the client-visible contract.
       final expected = (jsonDecode(
         File('test/fixtures/tools_catalog.json').readAsStringSync(),
       ) as List)
@@ -88,6 +99,7 @@ void main() {
       expect(connected.structuredContent, {
         'uri': 'ws://fixture/ws',
         'sessionReportsEnabled': false,
+        'uiIntegrations': startsWith('UI integrations:'),
       });
       final logs = await call('get_logs');
       expect(logs.structuredContent, {
@@ -151,7 +163,11 @@ class _OutputConnector extends VmServiceConnector {
   bool _connected = false;
 
   @override
-  Future<void> connect(String uri) async => _connected = true;
+  Future<void> connect(
+    String uri, {
+    Duration timeout = VmServiceConnector.defaultConnectTimeout,
+  }) async =>
+      _connected = true;
 
   @override
   Future<void> disconnect() async => _connected = false;

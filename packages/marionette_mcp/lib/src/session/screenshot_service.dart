@@ -1,8 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:marionette_mcp/src/vm_service/vm_service_connector.dart';
-import 'package:path/path.dart' as p;
 
 import 'session.dart';
 
@@ -31,7 +27,7 @@ class ScreenshotService {
     }
     if (session == null) throw const ScreenshotSessionRequired();
 
-    final paths = _saveScreenshots(session.screenshotsDir, images);
+    final paths = session.saveScreenshots(images);
     return ScreenshotCapture._(
       count: paths.length,
       inline: false,
@@ -63,33 +59,4 @@ class ScreenshotCapture {
 /// A nonempty save-only capture was requested without an active session.
 class ScreenshotSessionRequired implements Exception {
   const ScreenshotSessionRequired();
-}
-
-List<String> _saveScreenshots(
-  Directory screenshotsDir,
-  List<String> screenshots,
-) {
-  screenshotsDir.createSync(recursive: true);
-  // Use the highest numeric name rather than the file count: deleted images
-  // leave gaps that must not cause existing captures to be overwritten.
-  final highestExisting = screenshotsDir
-      .listSync()
-      .whereType<File>()
-      .where((f) => p.extension(f.path) == '.png')
-      .map((f) => int.tryParse(p.basenameWithoutExtension(f.path)))
-      .whereType<int>()
-      .fold(0, (highest, n) => n > highest ? n : highest);
-  var nextIndex = highestExisting + 1;
-
-  final paths = <String>[];
-  for (final screenshot in screenshots) {
-    final path = p.join(
-      screenshotsDir.path,
-      '${nextIndex.toString().padLeft(2, '0')}.png',
-    );
-    File(path).writeAsBytesSync(base64Decode(screenshot));
-    paths.add(path);
-    nextIndex++;
-  }
-  return paths;
 }

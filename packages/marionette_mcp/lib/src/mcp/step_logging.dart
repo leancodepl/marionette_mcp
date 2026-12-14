@@ -22,6 +22,16 @@ const _shortConfirmationTools = {
   'hot_reload',
   'hot_restart',
   'take_screenshots',
+  'native_connect',
+  'native_disconnect',
+  'native_tap',
+  'native_swipe',
+  'native_scroll',
+  'native_enter_text',
+  'native_press_key',
+  'native_hide_keyboard',
+  'native_notifications',
+  'native_take_screenshot',
 };
 
 // Session paths and report prompts are redundant inside the report itself.
@@ -52,37 +62,41 @@ class StepLogger {
       activeSession,
       toolName,
       args,
-      _describeOutcome(toolName, result, activeSession),
+      describeStepOutcome(toolName, result, activeSession),
     );
   }
+}
 
-  String _describeOutcome(
-    String toolName,
-    CallToolResult result,
-    Session session,
-  ) {
-    if (result.isError) {
-      return describeStepError(_firstNonEmptyText(result));
-    }
-
-    if (_shortConfirmationTools.contains(toolName)) {
-      var text = _firstNonEmptyText(result);
-      if (_firstLineOnlyTools.contains(toolName)) {
-        text = text.split('\n').first;
-      }
-      final confirmation = describeStepConfirmation(text, session);
-      if (confirmation != null) return confirmation;
-    }
-
-    final imageCount = result.content.whereType<ImageContent>().length;
-    return imageCount > 0 ? '$imageCount screenshot(s) captured' : 'ok';
+/// The outcome part of a step line for [result] of [toolName]. Shared
+/// between [StepLogger] (MCP tool calls) and the CLI's native commands,
+/// whose names (`native-tap`) are the tool names in kebab case.
+String describeStepOutcome(
+  String toolName,
+  CallToolResult result,
+  Session session,
+) {
+  if (result.isError) {
+    return describeStepError(_firstNonEmptyText(result));
   }
 
-  String _firstNonEmptyText(CallToolResult result) => result.content
-      .whereType<TextContent>()
-      .map((c) => c.text)
-      .firstWhere((t) => t.isNotEmpty, orElse: () => '');
+  final tool = toolName.replaceAll('-', '_');
+  if (_shortConfirmationTools.contains(tool)) {
+    var text = _firstNonEmptyText(result);
+    if (_firstLineOnlyTools.contains(tool)) {
+      text = text.split('\n').first;
+    }
+    final confirmation = describeStepConfirmation(text, session);
+    if (confirmation != null) return confirmation;
+  }
+
+  final imageCount = result.content.whereType<ImageContent>().length;
+  return imageCount > 0 ? '$imageCount screenshot(s) captured' : 'ok';
 }
+
+String _firstNonEmptyText(CallToolResult result) => result.content
+    .whereType<TextContent>()
+    .map((c) => c.text)
+    .firstWhere((t) => t.isNotEmpty, orElse: () => '');
 
 /// Records results and thrown failures against the invocation's original session.
 /// Capturing before the await prevents reconnects from reattributing results.
@@ -110,4 +124,39 @@ ToolFunction withStepLogging(
       rethrow;
     }
   };
+}
+
+/// A [McpServer] substitute whose `registerTool` logs every call to the
+/// active session's steps.md (see [withStepLogging]). The native lane's
+/// tools register through it; the Flutter lane uses typed tools instead.
+class LoggedMcpServer {
+  LoggedMcpServer(this._server, this.stepLogger);
+
+  final McpServer _server;
+
+  /// Exposed so a tool that needs the active session directly (to save
+  /// screenshots into it) can reach it.
+  final StepLogger stepLogger;
+
+  RegisteredTool registerTool(
+    String name, {
+    String? title,
+    String? description,
+    ToolInputSchema? inputSchema,
+    ToolOutputSchema? outputSchema,
+    ToolAnnotations? annotations,
+    Map<String, dynamic>? meta,
+    required ToolFunction callback,
+  }) {
+    return _server.registerTool(
+      name,
+      title: title,
+      description: description,
+      inputSchema: inputSchema,
+      outputSchema: outputSchema,
+      annotations: annotations,
+      meta: meta,
+      callback: withStepLogging(stepLogger, name, callback),
+    );
+  }
 }

@@ -31,6 +31,7 @@ Future<void> main(List<String> arguments) async {
 
     exitCode = await runMcpServer(
       logLevel: config.logLevel,
+      enableNativeLane: config.enableNativeLane,
       logFile: config.logFile,
       ssePort: config.ssePort,
     );

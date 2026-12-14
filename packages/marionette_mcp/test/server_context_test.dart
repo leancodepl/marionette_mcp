@@ -140,7 +140,10 @@ class _DelayedDisconnectConnector extends VmServiceConnector {
   final release = Completer<void>();
 
   @override
-  Future<void> connect(String uri) async {}
+  Future<void> connect(
+    String uri, {
+    Duration timeout = VmServiceConnector.defaultConnectTimeout,
+  }) async {}
 
   @override
   Future<void> disconnect() async {

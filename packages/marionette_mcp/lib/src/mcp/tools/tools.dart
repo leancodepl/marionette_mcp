@@ -30,7 +30,12 @@ List<BaseTool> createAllTools({required VmServiceContext context}) {
   return [
     ConnectTool(context),
     DisconnectTool(context),
-    GetInteractiveElementsTool(connector, logger),
+    GetInteractiveElementsTool(
+      connector,
+      logger,
+      nativeElements: context.native == null ? null : 'native_get_elements',
+      requiredUiLibraries: () => context.connection.requiredUiLibraries,
+    ),
     GetLogsTool(connector, logger),
     TakeScreenshotsTool(
       ScreenshotService(connector),
@@ -50,7 +55,15 @@ List<BaseTool> createAllTools({required VmServiceContext context}) {
     SetDeviceConfigTool(connector, logger),
     ListCustomExtensionsTool(connector, logger),
     CallCustomExtensionTool(connector, logger),
-    HotReloadTool(connector, logger),
-    HotRestartTool(connector, logger),
+    HotReloadTool(
+      connector,
+      logger,
+      onAppCodeChanged: context.connection.appCodeChanged,
+    ),
+    HotRestartTool(
+      connector,
+      logger,
+      onAppCodeChanged: context.connection.appCodeChanged,
+    ),
   ];
 }

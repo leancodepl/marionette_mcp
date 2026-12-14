@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:logging/logging.dart' as logging;
+import 'package:marionette_mcp/src/vm_service/ui_support_library.dart';
+import 'package:marionette_mcp/src/vm_service/ui_support_report.dart';
+import 'package:vm_service/utils.dart';
 import 'package:vm_service/vm_service.dart';
 
 /// Exception thrown when an operation is attempted without an active connection.
@@ -72,6 +75,27 @@ Map<String, dynamic> interactiveElementsArgs(
       if (compaction != null) 'compaction': compaction,
     };
 
+/// Turns the VM service URI that `flutter run` prints
+/// (`http://HOST:PORT/TOKEN=/`), its https or ws form, or a DevTools link
+/// carrying one in `uri=`, into the WebSocket URI that [vmServiceConnectUri]
+/// needs. A service URI of any other scheme (for a DevTools link, its `uri=`
+/// value) is returned unconverted, so the scheme error of
+/// [vmServiceConnectUri] names it.
+String vmServiceWebSocketUri(String uri) {
+  final parsed = Uri.parse(uri);
+  final devToolsTarget = parsed.queryParameters['uri'];
+  final serviceUri =
+      devToolsTarget == null ? parsed : Uri.parse(devToolsTarget);
+  if (!supportedVmServiceUriSchemes.contains(serviceUri.scheme)) {
+    return serviceUri.toString();
+  }
+  return convertToWebSocketUrl(serviceProtocolUrl: serviceUri).toString();
+}
+
+/// Schemes a VM service URI may have, accepted by `connect` and `register`:
+/// the http form `flutter run` prints and the WebSocket form.
+const supportedVmServiceUriSchemes = {'http', 'https', 'ws', 'wss'};
+
 /// Modifier keys accepted by [VmServiceConnector.pressKey].
 ///
 /// Must stay in sync with the modifiers the `marionette_flutter`
@@ -94,6 +118,16 @@ const supportedBrightnessValues = {'light', 'dark'};
 /// the CLI and MCP server can't import, so bad input is rejected before it
 /// reaches the device.
 const supportedCompactionModes = {'none', 'compact'};
+
+const _getConfigurationRpc = 'ext.flutter.marionette.getConfiguration';
+
+/// What [VmServiceConnector.inspectUiSupport] reads from the app, before the
+/// required scope is applied.
+typedef _UiSupportEvidence = ({
+  Set<UiSupportLibrary>? configured,
+  Set<UiSupportLibrary>? observed,
+  String? diagnostic,
+});
 
 /// Validates [brightness] against [supportedBrightnessValues].
 ///
@@ -152,29 +186,58 @@ class VmServiceConnector {
   final Map<String, String?> _registeredServices = {};
   final Map<String, List<Completer<String?>>> _pendingServiceRequests = {};
 
+  /// The app's `marionette.getConfiguration` reply and UI support evidence,
+  /// read once per isolate; [_forgetAppState] drops them when the isolate or
+  /// its code changes.
+  Future<Map<String, dynamic>>? _configuration;
+  Future<_UiSupportEvidence>? _uiSupportEvidence;
+
   /// Returns true if currently connected to a VM service.
   bool get isConnected => _service != null && _isolateId != null;
 
-  /// Connects to a VM service at the given URI.
+  /// How long [connect] waits for the app's VM service by default.
+  static const defaultConnectTimeout = Duration(seconds: 30);
+
+  /// How long [disconnect] waits for the old VM service to close.
+  static const _disposeTimeout = Duration(seconds: 5);
+
+  /// Connects to a VM service at [uri], in any form [vmServiceWebSocketUri]
+  /// accepts.
+  ///
+  /// Gives up with a [TimeoutException] when the VM service doesn't finish
+  /// the handshake within [timeout], for example because the app's process
+  /// is stopped or its device went to sleep, and leaves the connector
+  /// disconnected. An app paused in the debugger still finishes it.
+  ///
+  /// Never waits for a connection to close, neither the previous one nor its
+  /// own after a failure, so it ends at [timeout] at the latest.
   ///
   /// Throws an exception if connection fails.
-  Future<void> connect(String uri) async {
+  Future<void> connect(
+    String uri, {
+    Duration timeout = defaultConnectTimeout,
+  }) async {
     final previous = _connection;
     final connection = _VmServiceConnection();
     // Claim ownership before the first await. A newer connect or disconnect
     // supersedes this attempt, including while its HTTP upgrade is pending.
     _connection = connection;
-    _service = null;
-    _isolateId = null;
-    _clearServiceRegistrations();
+    _retirePublishedState();
+    if (previous != null) {
+      _logger.warning('Already connected, disconnecting first');
+      unawaited(_close(previous));
+    }
 
     _logger.info('Connecting to VM service at $uri');
 
-    try {
-      await previous?.dispose();
+    Future<void> handshake() async {
+      // Yield once, so a connect or disconnect made in the same turn
+      // supersedes this attempt before it opens a socket.
+      await Future<void>.value();
       _ensureCurrentConnection(connection);
+      final wsUri = vmServiceWebSocketUri(uri);
       final socket = await WebSocket.connect(
-        uri,
+        wsUri,
         customClient: connection.client,
       );
       if (!identical(_connection, connection)) {
@@ -193,11 +256,7 @@ class VmServiceConnector {
         connection.closed = true;
         // Retain the resource owner for deterministic disconnect/reconnect
         // cleanup, but retire state only if this is still its connection.
-        if (identical(_connection, connection)) {
-          _service = null;
-          _isolateId = null;
-          _clearServiceRegistrations();
-        }
+        if (identical(_connection, connection)) _retirePublishedState();
         if (!streamClosed.isCompleted) streamClosed.complete();
       }
 
@@ -216,29 +275,12 @@ class VmServiceConnector {
         socket.add,
         disposeHandler: socket.close,
         streamClosed: streamClosed.future,
-        wsUri: uri,
+        wsUri: wsUri,
       );
       connection.service = service;
-      _service = service;
-      connection.subscription = service.onServiceEvent.listen((e) {
+      connection.subscription = service.onServiceEvent.listen((event) {
         if (!identical(_connection, connection) || connection.closed) return;
-        switch (e.kind) {
-          case EventKind.kServiceRegistered:
-            final serviceName = e.service!;
-            _registeredServices[serviceName] = e.method;
-            _logger.info('Service registered: $serviceName -> ${e.method}');
-            if (_pendingServiceRequests.containsKey(serviceName)) {
-              for (final completer in _pendingServiceRequests[serviceName]!) {
-                completer.complete(e.method);
-              }
-              _pendingServiceRequests.remove(serviceName);
-            }
-          case EventKind.kServiceUnregistered:
-            _registeredServices.remove(e.service!);
-            _logger.info('Service unregistered: ${e.service}');
-          default:
-            _logger.info('Service event: $e');
-        }
+        _onServiceEvent(event);
       });
       try {
         await service
@@ -254,33 +296,89 @@ class VmServiceConnector {
         connection,
       );
       _ensureCurrentConnection(connection);
+      _service = service;
       _isolateId = isolateId;
+      _forgetAppState();
+    }
+
+    try {
+      await handshake().timeout(
+        timeout,
+        onTimeout: () => throw TimeoutException(
+          'Timed out connecting to the VM service at $uri after '
+          '${timeout.inSeconds}s. Make sure the app is still running '
+          'and its device is awake.',
+          timeout,
+        ),
+      );
       _logger.info('Connected to isolate: $_isolateId');
     } catch (err) {
       _logger.severe('Failed to connect to VM service', err);
       // A superseded attempt may fail after its replacement has connected.
       // It must only release its own resources, never the new connection.
+      unawaited(_close(connection));
       if (identical(_connection, connection)) {
-        await disconnect();
-      } else {
-        await connection.dispose();
+        _connection = null;
+        _retirePublishedState();
+        rethrow;
       }
-      rethrow;
+      if (err is TimeoutException) rethrow;
+      // Its own failure, such as the RPC error of the socket the newer
+      // attempt closed, is a consequence of being superseded.
+      throw StateError(
+        'Stopped connecting to $uri: a newer connect or disconnect started',
+      );
+    }
+  }
+
+  void _onServiceEvent(Event event) {
+    switch (event.kind) {
+      case EventKind.kServiceRegistered:
+        final serviceName = event.service!;
+        _registeredServices[serviceName] = event.method;
+        _logger.info('Service registered: $serviceName -> ${event.method}');
+        if (_pendingServiceRequests.containsKey(serviceName)) {
+          for (final completer in _pendingServiceRequests[serviceName]!) {
+            completer.complete(event.method);
+          }
+          _pendingServiceRequests.remove(serviceName);
+        }
+      case EventKind.kServiceUnregistered:
+        _registeredServices.remove(event.service!);
+        _logger.info('Service unregistered: ${event.service}');
+      default:
+        _logger.info('Service event: $event');
     }
   }
 
   /// Disconnects from the current VM service and cancels any pending connect.
+  ///
+  /// Doesn't wait more than a few seconds for an unresponsive VM service to
+  /// close its connection, so a hung app can't block the caller.
   Future<void> disconnect() async {
     final connection = _connection;
     // Retire ownership synchronously, before disposing asynchronous resources.
     _connection = null;
-    _service = null;
-    _isolateId = null;
-    _clearServiceRegistrations();
+    _retirePublishedState();
     if (connection != null) {
       _logger.info('Disconnecting from VM service');
-      await connection.dispose();
+      await _close(connection);
       _logger.fine('Disconnected');
+    }
+  }
+
+  /// Closes [connection], waiting at most [_disposeTimeout]; never throws.
+  Future<void> _close(_VmServiceConnection connection) async {
+    try {
+      await connection.dispose().timeout(_disposeTimeout);
+    } on TimeoutException {
+      _logger.warning(
+        'VM service did not close within ${_disposeTimeout.inSeconds}s; '
+        'dropping the connection',
+      );
+    } catch (err) {
+      // Callers may not await this, so an error here would go unhandled.
+      _logger.warning('Failed to close the VM service connection', err);
     }
   }
 
@@ -290,7 +388,12 @@ class VmServiceConnector {
     }
   }
 
-  void _clearServiceRegistrations() {
+  /// Drops the published service, isolate, registrations and app state, and
+  /// releases registration waiters.
+  void _retirePublishedState() {
+    _service = null;
+    _isolateId = null;
+    _forgetAppState();
     _registeredServices.clear();
     for (final requests in _pendingServiceRequests.values) {
       for (final completer in requests) {
@@ -389,8 +492,49 @@ class VmServiceConnector {
   ///
   /// Throws [NotConnectedException] if not connected.
   Future<bool> getSessionReportsEnabled() async {
-    final response = await _callExtension('marionette.getConfiguration', {});
+    final response = await _readConfiguration();
     return response['enableSessionReports'] == true;
+  }
+
+  /// Reports which extracted UI libraries the app's configuration declares
+  /// integrations for and which ones its isolate loaded, against
+  /// [requiredLibraries], the scope a source preflight confirmed (null when
+  /// none did).
+  ///
+  /// Reads only the configuration and the isolate's library URIs, never
+  /// evaluates code in the app. Evidence the app can't give, such as the
+  /// declarations of an older binding or library metadata a VM service
+  /// leaves out, is null in the report.
+  ///
+  /// Throws [NotConnectedException] if not connected, a [FormatException]
+  /// when the binding declares malformed UI libraries, and the VM service's
+  /// error when a read fails.
+  Future<UiSupportReport> inspectUiSupport({
+    Set<UiSupportLibrary>? requiredLibraries,
+    bool refresh = false,
+  }) async {
+    _ensureConnected();
+    if (refresh) _forgetAppState();
+    final read = _uiSupportEvidence ??= _readUiSupportEvidence();
+    final _UiSupportEvidence evidence;
+    try {
+      evidence = await read;
+    } catch (_) {
+      if (identical(read, _uiSupportEvidence)) _uiSupportEvidence = null;
+      rethrow;
+    }
+    if (!identical(read, _uiSupportEvidence)) {
+      throw StateError(
+        'The app reconnected, restarted or reloaded while its UI support '
+        'was read',
+      );
+    }
+    return UiSupportReport(
+      configuredLibraries: evidence.configured,
+      observedLibraries: evidence.observed,
+      requiredLibraries: requiredLibraries,
+      diagnostic: evidence.diagnostic,
+    );
   }
 
   /// Calls a custom VM service extension registered by the Flutter app.
@@ -568,6 +712,9 @@ class VmServiceConnector {
   /// - Element-based: [args] should contain a matcher ('key' or 'text'),
   ///   'direction' ('left', 'right', 'up', 'down'), and optional 'distance'
   ///
+  /// In both modes an optional 'holdDuration' holds the pointer down for that
+  /// many milliseconds before it moves.
+  ///
   /// Throws [NotConnectedException] if not connected.
   Future<Map<String, dynamic>> swipe(Map<String, dynamic> args) {
     return _callExtension('marionette.swipe', args);
@@ -708,6 +855,8 @@ class VmServiceConnector {
     } catch (err) {
       _logger.severe('Hot reload failed', err);
       rethrow;
+    } finally {
+      _forgetAppState();
     }
   }
 
@@ -757,6 +906,7 @@ class VmServiceConnector {
         );
         _ensureCurrentConnection(connection);
         _isolateId = replacementIsolateId;
+        _forgetAppState();
         _logger.info('Reconnected to isolate after hot restart: $_isolateId');
       }
 
@@ -767,7 +917,73 @@ class VmServiceConnector {
     }
   }
 
-  /// Finds the first isolate that has the marionette extensions.
+  /// Drops what was read from the app's isolate, so the next read sees the
+  /// current isolate and code.
+  void _forgetAppState() {
+    _configuration = null;
+    _uiSupportEvidence = null;
+  }
+
+  Future<Map<String, dynamic>> _readConfiguration() async {
+    final read =
+        _configuration ??= _callExtension('marionette.getConfiguration', {});
+    try {
+      return await read;
+    } catch (_) {
+      if (identical(read, _configuration)) _configuration = null;
+      rethrow;
+    }
+  }
+
+  Future<_UiSupportEvidence> _readUiSupportEvidence() async {
+    final isolate = await _service!.getIsolate(_isolateId!);
+    final declaresConfiguration =
+        isolate.extensionRPCs?.contains(_getConfigurationRpc) ?? false;
+    final configured = declaresConfiguration
+        ? _configuredUiLibraries(await _readConfiguration())
+        : null;
+    final observed = _observedUiLibraries(isolate.libraries);
+    final unavailable = [
+      if (configured == null)
+        "The app's marionette_flutter binding predates UI integration "
+            'declarations, so its configured integrations are unknown.',
+      if (observed == null)
+        "The VM service reports no library metadata for the app's isolate, "
+            'so its loaded UI libraries are unknown.',
+    ];
+    return (
+      configured: configured,
+      observed: observed,
+      diagnostic: unavailable.isEmpty ? null : unavailable.join(' '),
+    );
+  }
+
+  /// The integrations a `marionette.getConfiguration` [response] declares;
+  /// null when a binding older than the declaration leaves `uiLibraries` out.
+  Set<UiSupportLibrary>? _configuredUiLibraries(
+    Map<String, dynamic> response,
+  ) =>
+      switch (response['uiLibraries']) {
+        null => null,
+        final wireNames => UiSupportLibrary.parseAll(wireNames),
+      };
+
+  /// The UI packages among [libraries]; null without library metadata.
+  ///
+  /// Most vm_service versions read missing metadata as an empty list, and a
+  /// running isolate always has libraries, so an empty list is missing too.
+  Set<UiSupportLibrary>? _observedUiLibraries(List<LibraryRef>? libraries) =>
+      switch (libraries) {
+        null || [] => null,
+        final libraries => libraries
+            .map((library) => library.uri)
+            .nonNulls
+            .map(UiSupportLibrary.fromLibraryUri)
+            .nonNulls
+            .toSet(),
+      };
+
+  /// Finds the first isolate of [service] that has the marionette extensions.
   ///
   /// After a hot restart the root isolate is replaced and registers its
   /// extensions asynchronously, so this polls up to [attempts] times with a

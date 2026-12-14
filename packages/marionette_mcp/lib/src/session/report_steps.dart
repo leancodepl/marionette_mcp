@@ -22,6 +22,26 @@ const _maxStackFrames = 4;
 // Selector summaries exclude free-text input payloads.
 const _selectorArgKeys = ['key', 'identifier', 'text', 'type', 'uri', 'x', 'y'];
 
+/// Extra arg names shown for the native lane's tools (`native_*`) and CLI
+/// commands (`native-*`), which select elements by these fields and name
+/// what they act on with them (`direction`, `action`, `state`, `platform`).
+/// `within` (a container selector) is summarized separately, and the typed
+/// text of `native_enter_text` is left out like other payloads.
+const _nativeSelectorArgKeys = [
+  'label',
+  'textContains',
+  'id',
+  'index',
+  'startX',
+  'startY',
+  'endX',
+  'endY',
+  'direction',
+  'action',
+  'state',
+  'platform',
+];
+
 /// Appends one formatted step to [session], treating filesystem failures as
 /// best-effort bookkeeping so they cannot turn a completed action into an error.
 void appendReportStep(
@@ -131,9 +151,16 @@ String _redactUrisIn(String text) =>
 
 /// Summarizes the target shared by MCP calls and CLI commands, excluding input.
 String describeStepSelector(String toolName, Map<String, dynamic> args) {
+  final tool = toolName.replaceAll('-', '_');
+  final isNative = tool.startsWith('native_');
+  // native_enter_text's `text` is what gets typed, not a selector.
+  final isNativeEnterText = tool == 'native_enter_text';
   final parts = <String>[
-    for (final key in _selectorArgKeys)
-      if (args[key] != null)
+    for (final key in [
+      ..._selectorArgKeys,
+      if (isNative) ..._nativeSelectorArgKeys,
+    ])
+      if (args[key] != null && !(isNativeEnterText && key == 'text'))
         key == 'uri'
             ? 'uri=${_redactUri(args[key].toString())}'
             : '$key=${_oneLine(args[key].toString())}',
@@ -156,8 +183,22 @@ String describeStepSelector(String toolName, Map<String, dynamic> args) {
   }
   // Matches both the MCP tool name (enter_text) and the CLI command name
   // (enter-text).
-  if (toolName.replaceAll('-', '_') == 'enter_text') {
+  if (tool == 'enter_text') {
     parts.add(_describeEnterTextInput(args));
+  }
+  // native_scroll's container, e.g. `within=id:list`.
+  if (args['within'] case final Map<String, dynamic> within when isNative) {
+    final fields = [
+      for (final MapEntry(:key, :value) in within.entries)
+        if (value != null) '$key:${_oneLine(value.toString())}',
+    ];
+    if (fields.isNotEmpty) parts.add('within=${fields.join(',')}');
+  }
+  if (isNativeEnterText) {
+    parts.add(_describeEnterTextInput({
+      'key': args['label'] ?? args['id'] ?? args['textContains'],
+      'input': args['text'],
+    }));
   }
   return parts.join(' ');
 }

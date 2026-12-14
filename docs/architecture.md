@@ -14,6 +14,7 @@ lib/
       server_runner.dart       transport and process lifecycle
       step_logging.dart        MCP outcome logging
       tools/                   schemas, execution, and result mapping
+      native_tools/            native lane tools (register functions)
     vm_service/
       app_connection_service.dart  handshake, sessions, ownership
       vm_service_connector.dart   VM transport and app operations
@@ -21,6 +22,7 @@ lib/
       screenshot_service.dart     capture and storage
       session_manager.dart        report directories and retention
       report_steps.dart           formatting and persistence
+    native_service/               native lane devices, sessions, connectors
     video/                        shared recording implementation
 ```
 
@@ -79,20 +81,22 @@ The SDK owns negotiation, dispatch, validation, and framing.
 
 ## Structured results
 
-All built-in tools advertise an `outputSchema` and return matching
+All built-in Flutter tools advertise an `outputSchema` and return matching
 `structuredContent` on success. The SDK validates these results. Existing text
 and images remain in `content`; `isError: true` results need not match the success
-schema. Tool names, input schemas, and annotations remain compatible.
+schema. Tool names, input schemas, and annotations remain compatible. The
+native lane's `native_*` tools (`VmServiceContext(enableNativeLane: true)`)
+return text and images only.
 
 | Tool family | Structured success data |
 | --- | --- |
 | Actions, keyboard, device config, reload/restart | `message`; back navigation may include `didPop` |
-| UI inspection | `elements`, `count` |
+| UI inspection | `elements`, `count`, optional `warnings` |
 | Logs | `logs`, `count` |
 | Screenshots | `count`, `inline`, optional saved `paths`; image bytes stay in `content` |
 | Extension discovery | `extensions`, `count` |
 | Generic/promoted extensions | `response`, allowing app-defined fields |
-| Connect | `uri`, `sessionReportsEnabled`, optional `sessionPath` or `warning` |
+| Connect | `uri`, `sessionReportsEnabled`, `uiIntegrations`, optional `sessionPath` or `warning` |
 | Disconnect | `disconnected`, optional closing `sessionPath` |
 
 ## Adding a tool
@@ -112,7 +116,7 @@ and `dart test` in `packages/marionette_mcp` and `packages/marionette_cli`, then
 
 Public SDK tests cover executable catalog/error behavior and in-process structured
 results under legacy initialization and stateless discovery. The catalog fixture
-comes from the original 0.7.0 server with SDK 2.4.3; change it only for intentional
+comes from the 1.0.0 server (`--no-native`) with SDK 2.4.3; change it only for intentional
 contract changes. Process tests and real VM fixtures cover connection shutdown,
 pending WebSocket upgrades, EOF, signals, SSE, and startup failures.
 

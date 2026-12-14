@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
+import 'package:marionette_mcp/src/version.g.dart';
+
 /// Minimal Marionette-compatible VM service without a Flutter dependency.
 Future<void> main() async {
   for (final entry in <String, Map<String, Object?>>{
     'getLogs': {'logs': <String>[], 'count': 0},
-    'getVersion': {'version': '0.7.0'},
+    'getVersion': {'version': version},
     'getConfiguration': {'enableSessionReports': false},
     'listExtensions': {'extensions': <Object>[]},
   }.entries) {

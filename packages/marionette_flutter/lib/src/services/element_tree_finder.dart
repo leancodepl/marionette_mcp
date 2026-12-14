@@ -1,5 +1,8 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsProperties;
+import 'package:marionette_flutter/src/binding/marionette_control_kind.dart';
 import 'package:marionette_flutter/src/binding/marionette_configuration.dart';
 import 'package:marionette_flutter/src/services/hit_test_utils.dart';
 
@@ -8,6 +11,9 @@ class ElementTreeFinder {
   const ElementTreeFinder(this.configuration);
 
   final MarionetteConfiguration configuration;
+
+  static final _placeholder =
+      String.fromCharCode(PlaceholderSpan.placeholderCodeUnit);
 
   /// Returns a list of interactive elements from the current widget tree.
   ///
@@ -18,9 +24,13 @@ class ElementTreeFinder {
   /// fails loud — this class stays deliberately unaware of matchers.
   ///
   /// [compaction] reduces the per-element payload further (see
-  /// [CompactionMode]). It overrides
-  /// [MarionetteConfiguration.compaction] in both directions; pass null to use
-  /// the app's configured default.
+  /// [CompactionMode]). [CompactionMode.compact] can also leave out an element
+  /// whose only content is an icon-font glyph, text made only of Unicode
+  /// private-use characters. A key or a Semantics identifier keeps the
+  /// element listed; an `Icon`'s `semanticLabel` is reported by its
+  /// `Semantics` wrapper.
+  /// [compaction] overrides [MarionetteConfiguration.compaction] in both
+  /// directions; pass null to use the app's configured default.
   List<Map<String, dynamic>> findInteractiveElements({
     Element? startElement,
     CompactionMode? compaction,
@@ -45,14 +55,24 @@ class ElementTreeFinder {
     required CompactionMode compaction,
   }) {
     final widget = element.widget;
-    final elementData =
-        _extractElementData(element, widget, compaction: compaction);
+    final stops = configuration.shouldStopAtElement(element);
+    final entry = _extractElementData(
+      element,
+      widget,
+      compaction: compaction,
+      collapsesSubtree: stops,
+    );
 
-    if (elementData != null) {
-      result.add(elementData);
+    if (entry != null) {
+      result.add(entry.data);
     }
 
-    if (configuration.shouldStopAtElement(element)) {
+    if (stops) {
+      // A toggle below whose state the entry did not take is listed on its
+      // own, or no output would carry its state.
+      if (!(entry?.wroteToggleState ?? false)) {
+        _listNestedToggles(element, result, compaction: compaction);
+      }
       return;
     }
 
@@ -61,10 +81,13 @@ class ElementTreeFinder {
     });
   }
 
-  Map<String, dynamic>? _extractElementData(
+  /// The element's entry, and whether this method wrote the state of the one
+  /// toggle at or below the element into the entry.
+  ({Map<String, dynamic> data, bool wroteToggleState})? _extractElementData(
     Element element,
     Widget widget, {
     required CompactionMode compaction,
+    required bool collapsesSubtree,
   }) {
     // Only process elements with render objects
     final renderObject = element.renderObject;
@@ -82,7 +105,15 @@ class ElementTreeFinder {
     // TextMatcher (tap/scroll_to/enter_text) is not affected — otherwise a
     // Semantics(label: 'Save', child: ElevatedButton(...)) wrapper would
     // shadow the inner button.
-    final discoverableText = text ?? _extractSemanticsText(widget);
+    final compact = compaction == CompactionMode.compact;
+    final discoverableText = switch (text ??
+        _extractSemanticsText(widget) ??
+        (isInteractive && collapsesSubtree
+            ? _extractMergedLabel(element)
+            : null)) {
+      final found? when compact && _isIconGlyph(found) => null,
+      final found => found,
+    };
     final keyValue = _extractKeyValue(widget.key);
     final identifierValue = _extractIdentifier(widget);
 
@@ -98,7 +129,6 @@ class ElementTreeFinder {
       return null;
     }
 
-    final compact = compaction == CompactionMode.compact;
     final properties = DiagnosticPropertiesBuilder();
     widget.debugFillProperties(properties);
     // Keep only primitive-valued properties, dropping the object blobs
@@ -114,7 +144,10 @@ class ElementTreeFinder {
               p.name != null &&
               p.value != null &&
               _isPrimitive(p.value) &&
-              !(compact && _isCompactNoise(p.name!)))
+              !(compact && _isCompactNoise(p.name!)) &&
+              !(compact &&
+                  p.value is String &&
+                  _isIconGlyph(p.value! as String)))
           .map(
             (p) => MapEntry(p.name!, p.value.toString()),
           ),
@@ -143,11 +176,35 @@ class ElementTreeFinder {
     // carries a keyless text field's only human-readable handle (`text` holds
     // the entered value, empty for a blank field). Surface the label/hint so
     // such fields stay identifiable. TextFormField has no public `decoration`,
-    // so this only applies to TextField.
-    if (widget is TextField) {
-      final label = widget.decoration?.labelText ?? widget.decoration?.hintText;
-      if (label != null && label.isNotEmpty) {
-        data['label'] = label;
+    // so its label is read off the TextField it builds.
+    final label =
+        configuration.fieldLabelFor(element) ?? _extractFieldLabel(element);
+    if (label != null) {
+      data['label'] = label;
+    }
+
+    // Unlike Switch, most toggles (Checkbox, Radio, the *ListTile variants, the
+    // Cupertino controls) declare none of their state as diagnostics, so
+    // without this a checked box looks like an empty one. Only an element that
+    // owns its toggle reports it: a built-in or typed toggle or toggle tile,
+    // or an interactive app widget the app stops traversal at that holds
+    // exactly one toggle. A text field, button or GestureDetector must not claim the
+    // state of a checkbox inside it, and a value the widget declares itself
+    // wins.
+    var wroteToggleState = false;
+    if (isInteractive &&
+        (_isToggle(element) || configuration.shouldAppStopAtElement(element))) {
+      final toggle = _findToggleState(element);
+      if (toggle != null) {
+        // A tristate checkbox's indeterminate "mixed" state is a `null`
+        // value, reported as the string 'null' — neither checked nor
+        // unchecked. A radio's own `value` is the option it stands for, so
+        // whether it is the chosen one is reported as `selected`.
+        final key = toggle.isRadio ? 'selected' : 'value';
+        if (!data.containsKey(key)) {
+          data[key] = '${toggle.value}';
+          wroteToggleState = true;
+        }
       }
     }
 
@@ -185,7 +242,110 @@ class ElementTreeFinder {
       data['visible'] = visible;
     }
 
-    return data;
+    return (data: data, wroteToggleState: wroteToggleState);
+  }
+
+  /// The label or hint of a `TextField`, or of the `TextField` a
+  /// `TextFormField` builds; null for anything else.
+  static String? _extractFieldLabel(Element element) {
+    final widget = element.widget;
+    TextField? field = widget is TextField ? widget : null;
+    if (field == null && widget is TextFormField) {
+      void visit(Element child) {
+        if (field != null) return;
+        final inner = child.widget;
+        if (inner is TextField) {
+          field = inner;
+          return;
+        }
+        child.visitChildren(visit);
+      }
+
+      element.visitChildren(visit);
+    }
+    final label = field?.decoration?.labelText ?? field?.decoration?.hintText;
+    return label == null || label.isEmpty ? null : label;
+  }
+
+  /// The state of the one toggle at or below [element], read off its
+  /// [ToggleableStateMixin] — the state every Material and Cupertino checkbox,
+  /// switch and radio is built on. For a radio its `value` already says
+  /// whether it is selected, whether the app uses a `RadioGroup` or the
+  /// deprecated `groupValue`; the widget alone cannot tell with a
+  /// `RadioGroup`, which Flutter 3.27 lacks. Null when there is no toggle or
+  /// more than one.
+  ({bool? value, bool isRadio})? _findToggleState(Element element) {
+    final found = <({bool? value, bool isRadio})>[];
+    void visit(Element child, bool inRadio) {
+      if (found.length > 1) return;
+      final inner = child.widget;
+      final isRadio = inRadio ||
+          inner is Radio ||
+          inner is RadioListTile ||
+          inner is CupertinoRadio ||
+          configuration.controlKindFor(child) == MarionetteControlKind.radio;
+      if (child is StatefulElement && child.state is ToggleableStateMixin) {
+        final state = child.state as ToggleableStateMixin;
+        found.add((value: state.value, isRadio: isRadio));
+        return;
+      }
+      child.visitChildren((grandchild) => visit(grandchild, isRadio));
+    }
+
+    visit(element, false);
+    return found.singleOrNull;
+  }
+
+  /// Adds each toggle below [element] to [result], in tree order.
+  void _listNestedToggles(
+    Element element,
+    List<Map<String, dynamic>> result, {
+    required CompactionMode compaction,
+  }) {
+    void visit(Element child) {
+      final inner = child.widget;
+      if (_isToggle(child)) {
+        final toggleEntry = _extractElementData(
+          child,
+          inner,
+          compaction: compaction,
+          collapsesSubtree: configuration.shouldStopAtElement(child),
+        );
+        if (toggleEntry != null) {
+          result.add(toggleEntry.data);
+        }
+        return;
+      }
+      child.visitChildren(visit);
+    }
+
+    element.visitChildren(visit);
+  }
+
+  /// Whether [element] is a built-in toggle or one an integration or the app
+  /// classifies as a toggle or radio.
+  bool _isToggle(Element element) {
+    return _isBuiltInToggle(element.widget) ||
+        switch (configuration.controlKindFor(element)) {
+          MarionetteControlKind.toggle || MarionetteControlKind.radio => true,
+          MarionetteControlKind.textField || null => false,
+        };
+  }
+
+  static bool _isBuiltInToggle(Widget widget) {
+    return switch (widget) {
+      Checkbox() ||
+      CheckboxListTile() ||
+      CupertinoCheckbox() ||
+      CupertinoRadio() ||
+      CupertinoSwitch() ||
+      Radio() ||
+      RadioListTile() ||
+      Switch() ||
+      SwitchListTile() =>
+        true,
+      _ => false,
+    };
   }
 
   /// Whether [value] is a primitive worth keeping in the property dump.
@@ -224,6 +384,33 @@ class ElementTreeFinder {
   static bool _isCompactNoise(String name) =>
       _renderingDetails.contains(name) || _textStylePrimitives.contains(name);
 
+  /// Whether [text] is made only of Unicode private-use code points, as the
+  /// glyph an `Icon` renders from an icon font is. It reads as an empty string
+  /// and no agent can match it; an icon's `semanticLabel` is reported by the
+  /// `Semantics` widget `Icon` wraps it in.
+  static bool _isIconGlyph(String text) =>
+      text.isNotEmpty && text.runes.every(_isPrivateUse);
+
+  // Unicode block names from
+  // https://www.unicode.org/Public/UCD/latest/ucd/Blocks.txt. `last` is the
+  // final private-use code point rather than the block end: the last two code
+  // points of every plane are noncharacters.
+  static const _privateUseArea = (first: 0xE000, last: 0xF8FF);
+  static const _supplementaryPrivateUseAreaA = (first: 0xF0000, last: 0xFFFFD);
+  static const _supplementaryPrivateUseAreaB = (
+    first: 0x100000,
+    last: 0x10FFFD,
+  );
+
+  static const _privateUseAreas = [
+    _privateUseArea,
+    _supplementaryPrivateUseAreaA,
+    _supplementaryPrivateUseAreaB,
+  ];
+
+  static bool _isPrivateUse(int rune) =>
+      _privateUseAreas.any((area) => rune >= area.first && rune <= area.last);
+
   String? _extractKeyValue(Key? key) {
     if (key is ValueKey<String>) {
       return key.value;
@@ -261,14 +448,131 @@ class ElementTreeFinder {
   /// class-level dartdoc on `MarionetteConfiguration` for the rationale.
   static String? _extractSemanticsText(Widget widget) {
     if (widget is! Semantics) return null;
-    final label = widget.properties.label;
+    final label = _semanticsLabel(widget.properties);
     final value = widget.properties.value;
-    final hasLabel = label != null && label.isNotEmpty;
     final hasValue = value != null && value.isNotEmpty;
-    if (hasLabel && hasValue) return '$label: $value';
-    if (hasLabel) return label;
+    if (label != null && hasValue) return '$label: $value';
+    if (label != null) return label;
     if (hasValue) return value;
     return null;
+  }
+
+  /// The nonempty `label` of [properties], or the text of its
+  /// `attributedLabel`: `Semantics` takes one or the other, never both.
+  static String? _semanticsLabel(SemanticsProperties properties) {
+    final label = properties.label ?? properties.attributedLabel?.string;
+    return label == null || label.isEmpty ? null : label;
+  }
+
+  /// A discovery-only label for a control traversal stops at, built from the
+  /// text its children show and the explicit `Semantics` labels below it
+  /// (such as an `Icon`'s `semanticLabel`), in tree order and joined line by
+  /// line. It reads only what [RenderObject.visitChildrenForSemantics]
+  /// reaches, which leaves out `ExcludeSemantics` (an `Icon`'s glyph),
+  /// `Offstage`, the hidden children of an `IndexedStack` and the like.
+  ///
+  /// This is a hybrid of the visible text and the accessibility labels, not
+  /// what Flutter's accessibility tree announces: a `Text` reports its
+  /// visible text, `WidgetSpan` content included, even when its
+  /// `semanticsLabel` says something else.
+  /// `tap(text:)` still matches each `Text` on its own, so a label merged from
+  /// several children, taken from `Semantics` alone or filled with
+  /// `WidgetSpan` content does not match.
+  /// A control holding an [EditableText] anywhere below it, including below
+  /// `Semantics(excludeSemantics: true)`, is a field, whose `text` is its
+  /// value rather than the label around it, so it gets none.
+  String? _extractMergedLabel(Element element) {
+    final root = element.renderObject;
+    if (root == null ||
+        _findDescendant(element, (widget) => widget is EditableText) != null) {
+      return null;
+    }
+
+    final reachable = _semanticsReachableFrom(root);
+    final labels = <String>[];
+    element.visitChildren(
+      (child) => _collectLabels(child, reachable, labels),
+    );
+    return labels.isEmpty ? null : labels.join('\n');
+  }
+
+  /// [root] and every render object below it that
+  /// [RenderObject.visitChildrenForSemantics] reaches.
+  static Set<RenderObject> _semanticsReachableFrom(RenderObject root) {
+    final reachable = <RenderObject>{root};
+    void collect(RenderObject child) {
+      if (reachable.add(child)) child.visitChildrenForSemantics(collect);
+    }
+
+    root.visitChildrenForSemantics(collect);
+    return reachable;
+  }
+
+  /// Adds the labels of [element] and its subtree to [labels] in tree order,
+  /// skipping elements whose render object is not in [reachable].
+  void _collectLabels(
+    Element element,
+    Set<RenderObject> reachable,
+    List<String> labels,
+  ) {
+    if (!reachable.contains(element.renderObject)) return;
+    if (element.widget
+        case Semantics(:final properties, :final excludeSemantics)) {
+      if (_semanticsLabel(properties) case final label?) labels.add(label);
+      if (excludeSemantics) return;
+    }
+    final text = configuration.extractTextFromWidget(element);
+    if (text == null) {
+      element.visitChildren(
+        (child) => _collectLabels(child, reachable, labels),
+      );
+      return;
+    }
+    final inlineText = _fillPlaceholders(element, text);
+    if (inlineText.isNotEmpty) labels.add(inlineText);
+  }
+
+  /// Replaces each placeholder a `WidgetSpan` leaves in [text] with the labels
+  /// of the widget it embeds. [RichText] builds those widgets as its children,
+  /// one per placeholder and in the same order.
+  ///
+  /// The semantics walk starts again at the [RichText], because a `Text` with
+  /// a `semanticsLabel` excludes it, while its visible text is what is read.
+  /// What the embedded widgets exclude themselves stays left out.
+  String _fillPlaceholders(Element textElement, String text) {
+    if (!text.contains(_placeholder)) return text;
+
+    final inlineLabels = <String>[];
+    final richText = textElement.widget is RichText
+        ? textElement
+        : _findDescendant(textElement, (widget) => widget is RichText);
+    if (richText case final RenderObjectElement richText) {
+      final reachable = _semanticsReachableFrom(richText.renderObject);
+      richText.visitChildren((child) {
+        final labels = <String>[];
+        _collectLabels(child, reachable, labels);
+        inlineLabels.add(labels.join(' '));
+      });
+    }
+    final remaining = inlineLabels.iterator;
+    return text.replaceAllMapped(
+      _placeholder,
+      (_) => remaining.moveNext() ? remaining.current : '',
+    );
+  }
+
+  /// The first element below [element], in tree order, whose widget passes
+  /// [test], including one that the semantics walk skips.
+  static Element? _findDescendant(
+    Element element,
+    bool Function(Widget widget) test,
+  ) {
+    Element? found;
+    element.visitChildren(
+      (child) =>
+          found ??= test(child.widget) ? child : _findDescendant(child, test),
+    );
+    return found;
   }
 
   /// Checks if the element is currently visible in the view it is mounted in.

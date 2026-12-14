@@ -9,8 +9,11 @@ import 'package:mcp_dart/mcp_dart.dart';
 ///
 /// Sets up logging, creates the MCP server with tools, and runs it on either
 /// stdio or SSE transport depending on whether [ssePort] is provided.
+/// Without [enableNativeLane] the server has no native tools and no native
+/// instructions.
 Future<int> runMcpServer({
   required String logLevel,
+  required bool enableNativeLane,
   String? logFile,
   int? ssePort,
 }) async {
@@ -24,7 +27,7 @@ Future<int> runMcpServer({
   try {
     try {
       logSubscription = setupLogging(logLevel, logFile);
-      context = VmServiceContext();
+      context = VmServiceContext(enableNativeLane: enableNativeLane);
       server = createMcpServer(context: context);
       exitSignal = ExitSignal();
       transport = ssePort == null
@@ -80,17 +83,24 @@ StreamSubscription<logging.LogRecord> setupLogging(
     final file = File(logFile)..createSync(recursive: true);
     return logging.Logger.root.onRecord.listen((record) {
       file.writeAsStringSync(
-        '[${record.level.name}][${record.loggerName}][${_formatTime(record.time)}] ${record.message}\n',
+        '${formatLogRecord(record)}\n',
         mode: FileMode.append,
       );
     });
   } else {
     return logging.Logger.root.onRecord.listen((record) {
-      stderr.writeln(
-        '[${record.level.name}][${record.loggerName}][${_formatTime(record.time)}] ${record.message}',
-      );
+      stderr.writeln(formatLogRecord(record));
     });
   }
+}
+
+/// One log line; the error of a record (e.g. a failed tool call) is
+/// appended so the log says why it failed. Public for tests.
+String formatLogRecord(logging.LogRecord record) {
+  final error = record.error;
+  return '[${record.level.name}][${record.loggerName}]'
+      '[${_formatTime(record.time)}] ${record.message}'
+      '${error == null ? '' : ': $error'}';
 }
 
 String _formatTime(DateTime time) {

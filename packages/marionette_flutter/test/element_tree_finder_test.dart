@@ -1,12 +1,24 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show AttributedString;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:marionette_flutter/src/services/element_tree_finder.dart';
+import 'package:marionette_flutter/src/services/widget_finder.dart';
 
 import 'multi_view_test_helpers.dart';
 
 const _configuration = MarionetteConfiguration();
 const _finder = ElementTreeFinder(_configuration);
+const _tileFinder = ElementTreeFinder(
+  MarionetteConfiguration(
+    isInteractiveElement: _isTile,
+    shouldStopTraversalAtElement: _isTile,
+  ),
+);
+
+bool _isTile(Element element) => element.widget is _DsTile;
 
 void main() {
   group('ElementTreeFinder text extraction', () {
@@ -123,6 +135,29 @@ void main() {
         reason:
             'When both label and value are set, the discovery output should '
             'preserve the dynamic state instead of dropping value',
+      );
+    });
+
+    testWidgets('Semantics joins an attributed label with its value',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Semantics(
+              attributedLabel: AttributedString('Volume'),
+              value: '70%',
+              child: Container(width: 100, height: 100, color: Colors.blue),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        _finder
+            .findInteractiveElements()
+            .where((e) => e['type'] == 'Semantics')
+            .single['text'],
+        'Volume: 70%',
       );
     });
 
@@ -338,6 +373,556 @@ void main() {
     });
   });
 
+  group('ElementTreeFinder labels of controls that stop traversal', () {
+    testWidgets('a control reports the label its children show as text',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            floatingActionButton: FloatingActionButton.extended(
+              onPressed: () {},
+              icon: const Icon(Icons.edit),
+              label: const Text('Compose'),
+            ),
+            body: ListView(
+              children: [
+                FilledButton(onPressed: () {}, child: const Text('Save')),
+                TextButton(onPressed: () {}, child: const Text('Cancel')),
+                ElevatedButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add'),
+                ),
+                SwitchListTile(
+                  value: false,
+                  onChanged: (_) {},
+                  title: const Text('Dark mode'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final elements = _finder.findInteractiveElements();
+      // ElevatedButton.icon builds a private subclass on older Flutter.
+      Object? textOf(String type) => elements
+          .singleWhere((e) => (e['type'] as String).contains(type))['text'];
+
+      expect(elements, hasLength(5));
+      expect(textOf('FilledButton'), 'Save');
+      expect(textOf('TextButton'), 'Cancel');
+      expect(textOf('ElevatedButton'), 'Add');
+      expect(textOf('SwitchListTile'), 'Dark mode');
+      expect(textOf('FloatingActionButton'), 'Compose');
+    });
+
+    testWidgets('several labels are joined line by line', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CheckboxListTile(
+              value: true,
+              onChanged: (_) {},
+              title: const Text('Accept terms'),
+              subtitle: const Text('Required'),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        _finder.findInteractiveElements().single['text'],
+        'Accept terms\nRequired',
+      );
+    });
+
+    testWidgets('the reported label finds the button with tap(text:)',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(onPressed: () {}, child: const Text('Save')),
+          ),
+        ),
+      );
+
+      final label = _finder.findInteractiveElements().single['text'] as String;
+      final match = WidgetFinder().findHittableElement(
+        TextMatcher(label),
+        _configuration,
+      );
+
+      expect(match, isNotNull);
+      var insideButton = false;
+      match!.visitAncestorElements((ancestor) {
+        insideButton = ancestor.widget is FilledButton;
+        return !insideButton;
+      });
+      expect(insideButton, isTrue);
+    });
+
+    testWidgets(
+        'merged, semantic-only and WidgetSpan labels do not match tap(text:)',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            floatingActionButton: FloatingActionButton(
+              onPressed: () {},
+              child: const Icon(Icons.add, semanticLabel: 'New invoice'),
+            ),
+            body: Column(
+              children: [
+                CheckboxListTile(
+                  value: true,
+                  onChanged: (_) {},
+                  title: const Text('Accept terms'),
+                  subtitle: const Text('Required'),
+                ),
+                FilledButton(
+                  onPressed: () {},
+                  child: const Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: 'Hi '),
+                        WidgetSpan(child: Text('Bob')),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      Element? matchText(String text) =>
+          WidgetFinder().findHittableElement(TextMatcher(text), _configuration);
+      final labels =
+          _finder.findInteractiveElements().map((e) => e['text']).toList();
+
+      expect(
+        labels,
+        containsAll(['Accept terms\nRequired', 'New invoice', 'Hi Bob']),
+      );
+      expect(matchText('Accept terms\nRequired'), isNull);
+      expect(matchText('New invoice'), isNull);
+      expect(matchText('Hi Bob'), isNull);
+      expect(matchText('Accept terms'), isNotNull);
+    });
+
+    testWidgets('a Text reports its visible text, not its semanticsLabel',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(
+              onPressed: () {},
+              child: const Text('ABC', semanticsLabel: 'Alphabet'),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'ABC');
+    });
+
+    testWidgets('an icon-only control reports no text', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FloatingActionButton(
+              onPressed: () {},
+              child: const Icon(Icons.add),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        _finder.findInteractiveElements().single.containsKey('text'),
+        isFalse,
+      );
+    });
+
+    testWidgets('an icon reports its semanticLabel, not its glyph',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FloatingActionButton(
+              onPressed: () {},
+              child: const Icon(Icons.add, semanticLabel: 'New invoice'),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'New invoice');
+    });
+
+    testWidgets('text hidden by ExcludeSemantics is left out', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(
+              onPressed: () {},
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ExcludeSemantics(child: Text('•')),
+                  Text('Pay'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'Pay');
+    });
+
+    testWidgets('an app control that stops traversal reports its label',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: _DsTile(enabled: true, child: Text('Archive')),
+          ),
+        ),
+      );
+
+      final elements = _tileFinder.findInteractiveElements();
+      expect(elements, hasLength(1));
+      expect(elements.single['type'], '_DsTile');
+      expect(elements.single['text'], 'Archive');
+    });
+
+    testWidgets(
+        'a field without a controller does not report its label as text',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: TextField(decoration: InputDecoration(labelText: 'Email')),
+          ),
+        ),
+      );
+
+      final field = _finder
+          .findInteractiveElements()
+          .singleWhere((e) => e['type'] == 'TextField');
+      expect(field['text'], '');
+      expect(field['label'], 'Email');
+    });
+
+    testWidgets(
+        'an app control wrapping a field with a controller reports '
+        'no label as text', (tester) async {
+      final controller = TextEditingController(text: 'ana@example.com');
+      addTearDown(controller.dispose);
+      bool isField(Element element) => element.widget is _DsField;
+      final finder = ElementTreeFinder(
+        MarionetteConfiguration(
+          isInteractiveElement: isField,
+          shouldStopTraversalAtElement: isField,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: _DsField(label: 'Email', controller: controller),
+          ),
+        ),
+      );
+
+      expect(
+          finder.findInteractiveElements().single.containsKey('text'), isFalse);
+    });
+
+    testWidgets('text in an offstage subtree is left out', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(
+              onPressed: () {},
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [Offstage(child: Text('Old')), Text('Save')],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'Save');
+    });
+
+    testWidgets('only the shown child of an IndexedStack is read',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(
+              onPressed: () {},
+              child: const IndexedStack(
+                index: 1,
+                children: [Text('Play'), Text('Pause')],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'Pause');
+    });
+
+    testWidgets('a field below excluded semantics gets no merged label',
+        (tester) async {
+      final controller = TextEditingController(text: 'ana@example.com');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: _DsTile(
+              enabled: true,
+              child: Semantics(
+                label: 'Email',
+                excludeSemantics: true,
+                child: TextField(controller: controller),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        _tileFinder.findInteractiveElements().single.containsKey('text'),
+        isFalse,
+      );
+    });
+
+    testWidgets('a field inside a WidgetSpan gets no merged label',
+        (tester) async {
+      final controller = TextEditingController(text: 'Ana');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: _DsTile(
+              enabled: true,
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(text: 'Name '),
+                    WidgetSpan(
+                      child: SizedBox(
+                        width: 80,
+                        child: TextField(controller: controller),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        _tileFinder.findInteractiveElements().single.containsKey('text'),
+        isFalse,
+      );
+    });
+
+    testWidgets('extracted text of a control holding a field wins',
+        (tester) async {
+      final controller = TextEditingController(text: 'ana@example.com');
+      addTearDown(controller.dispose);
+      final finder = ElementTreeFinder(
+        MarionetteConfiguration(
+          isInteractiveElement: _isTile,
+          shouldStopTraversalAtElement: _isTile,
+          extractText: (element) => _isTile(element) ? 'Contact' : null,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: _DsTile(
+              enabled: true,
+              child: TextField(controller: controller),
+            ),
+          ),
+        ),
+      );
+
+      expect(finder.findInteractiveElements().single['text'], 'Contact');
+    });
+
+    for (final compaction in CompactionMode.values) {
+      testWidgets(
+          'WidgetSpan text and labels are read inline in order '
+          '(compaction: ${compaction.name})', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: FilledButton(
+                onPressed: () {},
+                child: const Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: 'Pay '),
+                      WidgetSpan(child: Text('now')),
+                      TextSpan(text: ' with '),
+                      WidgetSpan(
+                        child: Icon(Icons.credit_card, semanticLabel: 'card'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          _finder
+              .findInteractiveElements(compaction: compaction)
+              .single['text'],
+          'Pay now with card',
+        );
+      });
+    }
+
+    testWidgets('excluded and offstage WidgetSpan content is left out',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(
+              onPressed: () {},
+              child: const Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: 'Pay'),
+                    WidgetSpan(child: ExcludeSemantics(child: Text(' •'))),
+                    WidgetSpan(child: Offstage(child: Text(' old'))),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'Pay');
+    });
+
+    testWidgets(
+        'WidgetSpan content of a Text with a semanticsLabel is read, '
+        'without what the span excludes', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(
+              onPressed: () {},
+              child: const Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: 'Hi '),
+                    WidgetSpan(child: Text('Bob')),
+                    WidgetSpan(child: ExcludeSemantics(child: Text(' •'))),
+                  ],
+                ),
+                semanticsLabel: 'Greeting',
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'Hi Bob');
+    });
+
+    testWidgets('an attributed Semantics label replaces what it excludes',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(
+              onPressed: () {},
+              child: Semantics(
+                attributedLabel: AttributedString('Archive'),
+                excludeSemantics: true,
+                child: const Text('Move'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'Archive');
+    });
+
+    testWidgets('an empty attributed Semantics label adds nothing',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FilledButton(
+              onPressed: () {},
+              child: Semantics(
+                attributedLabel: AttributedString(''),
+                child: const Text('Move'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(_finder.findInteractiveElements().single['text'], 'Move');
+    });
+
+    testWidgets('compact mode keeps a merged label and drops a glyph label',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('save'),
+                  onPressed: () {},
+                  icon: const Icon(Icons.save),
+                  label: const Text('Save'),
+                ),
+                FilledButton(
+                  key: const ValueKey('glyph'),
+                  onPressed: () {},
+                  child: const Text(''),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      Object? textOf(CompactionMode compaction, String key) => _finder
+          .findInteractiveElements(compaction: compaction)
+          .singleWhere((e) => e['key'] == key)['text'];
+
+      expect(textOf(CompactionMode.compact, 'save'), 'Save');
+      expect(textOf(CompactionMode.compact, 'glyph'), isNull,
+          reason: 'a merged label made of a glyph is unreadable');
+      expect(textOf(CompactionMode.none, 'save'), 'Save');
+      expect(textOf(CompactionMode.none, 'glyph'), '',
+          reason: 'CompactionMode.none keeps the glyphs');
+    });
+  });
+
   group('ElementTreeFinder isInteractiveElement', () {
     testWidgets('matches generic widgets and subclasses with an is check',
         (tester) async {
@@ -401,34 +986,6 @@ void main() {
       expect(tiles, hasLength(1));
     });
 
-    testWidgets('is combined with the deprecated isInteractiveWidget with OR',
-        (tester) async {
-      final finder = ElementTreeFinder(
-        MarionetteConfiguration(
-          // ignore: deprecated_member_use_from_same_package
-          isInteractiveWidget: (type) => type == _DsTile,
-          isInteractiveElement: (element) => element.widget is _DsButton,
-        ),
-      );
-
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: [
-                _DsTile(enabled: true),
-                _DsPrimaryButton(),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      final types = _types(finder.findInteractiveElements());
-      expect(types, contains('_DsTile'));
-      expect(types, contains('_DsPrimaryButton'));
-    });
-
     testWidgets('does not replace the built-in interactive widgets',
         (tester) async {
       final finder = ElementTreeFinder(
@@ -468,7 +1025,9 @@ void main() {
       final elements = finder.findInteractiveElements();
       expect(_types(elements), contains('_DsCard<String>'),
           reason: 'The element where traversal stops is still discovered');
-      expect(elements.any((e) => e['text'] == 'inside'), isFalse);
+      expect(_types(elements), isNot(contains('Text')));
+      expect(elements.single['text'], 'inside',
+          reason: 'The card reports the label it shows instead');
     });
 
     testWidgets('descends into everything when null', (tester) async {
@@ -480,35 +1039,188 @@ void main() {
       );
     });
 
-    testWidgets('is combined with the deprecated shouldStopTraversal with OR',
-        (tester) async {
+    group('an app widget that stops traversal', () {
       final finder = ElementTreeFinder(
         MarionetteConfiguration(
-          // ignore: deprecated_member_use_from_same_package
-          shouldStopTraversal: (type) => type == _DsTile,
+          isInteractiveElement: (element) => element.widget is _DsCard,
           shouldStopTraversalAtElement: (element) => element.widget is _DsCard,
         ),
       );
 
-      await tester.pumpWidget(
-        const MaterialApp(
+      testWidgets('reports the state of the one toggle it holds',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: _DsCard<bool>(
+              child: Checkbox(value: true, onChanged: (_) {}),
+            ),
+          ),
+        ));
+        final elements = finder.findInteractiveElements();
+
+        expect(
+          elements.firstWhere((e) => e['type'] == '_DsCard<bool>')['value'],
+          'true',
+        );
+        expect(_types(elements), isNot(contains('Checkbox')));
+      });
+
+      testWidgets('lists each of two toggles it holds on its own',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: _DsCard<bool>(
+              child: Row(
+                children: [
+                  Checkbox(value: false, onChanged: (_) {}),
+                  Checkbox(value: true, onChanged: (_) {}),
+                ],
+              ),
+            ),
+          ),
+        ));
+        final elements = finder.findInteractiveElements();
+
+        expect(
+          elements.firstWhere((e) => e['type'] == '_DsCard<bool>'),
+          isNot(contains('value')),
+        );
+        expect(
+          elements.where((e) => e['type'] == 'Checkbox').map((e) => e['value']),
+          ['false', 'true'],
+        );
+      });
+
+      testWidgets('keeps a value it declares and lists its toggle on its own',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: _DsCard<bool>(
+              value: 'weekly',
+              child: Checkbox(value: true, onChanged: (_) {}),
+            ),
+          ),
+        ));
+        final elements = finder.findInteractiveElements();
+
+        expect(
+          elements.firstWhere((e) => e['type'] == '_DsCard<bool>')['value'],
+          'weekly',
+        );
+        expect(
+          elements.firstWhere((e) => e['type'] == 'Checkbox')['value'],
+          'true',
+        );
+      });
+
+      testWidgets(
+          "reports its toggle's state when compact mode drops the icon glyph "
+          'it declares as value', (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: _DsCard<bool>(
+              value: '',
+              child: Checkbox(value: true, onChanged: (_) {}),
+            ),
+          ),
+        ));
+
+        final compact =
+            finder.findInteractiveElements(compaction: CompactionMode.compact);
+        expect(
+          compact.firstWhere((e) => e['type'] == '_DsCard<bool>')['value'],
+          'true',
+        );
+        expect(compact.where((e) => e['type'] == 'Checkbox'), isEmpty);
+
+        final verbose =
+            finder.findInteractiveElements(compaction: CompactionMode.none);
+        expect(
+          verbose.firstWhere((e) => e['type'] == '_DsCard<bool>')['value'],
+          '',
+        );
+        expect(
+          verbose.firstWhere((e) => e['type'] == 'Checkbox')['value'],
+          'true',
+        );
+      });
+
+      testWidgets(
+          'reports its merged label and its toggle state in both compaction '
+          'modes', (tester) async {
+        await tester.pumpWidget(MaterialApp(
           home: Scaffold(
             body: Column(
               children: [
-                _DsCard<int>(child: Text('in card')),
-                _DsTile(enabled: true, child: Text('in tile')),
-                Text('outside'),
+                _DsCard<bool>(
+                  key: const ValueKey('remember'),
+                  value: '\uE88A',
+                  child: Row(
+                    children: [
+                      Checkbox(value: true, onChanged: (_) {}),
+                      const Expanded(child: Text('Remember me')),
+                    ],
+                  ),
+                ),
+                _DsCard<bool>(
+                  key: const ValueKey('starred'),
+                  child: Row(
+                    children: [
+                      Checkbox(value: false, onChanged: (_) {}),
+                      const Text('\uE88A'),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
-        ),
-      );
+        ));
 
-      final texts =
-          finder.findInteractiveElements().map((e) => e['text']).toSet();
-      expect(texts, isNot(contains('in card')));
-      expect(texts, isNot(contains('in tile')));
-      expect(texts, contains('outside'));
+        final compact =
+            finder.findInteractiveElements(compaction: CompactionMode.compact);
+        final verbose =
+            finder.findInteractiveElements(compaction: CompactionMode.none);
+        Map<String, dynamic> entry(
+                List<Map<String, dynamic>> elements, String key) =>
+            elements.singleWhere((e) => e['key'] == key);
+
+        expect(entry(compact, 'remember'), containsPair('text', 'Remember me'));
+        expect(entry(compact, 'remember'), containsPair('value', 'true'));
+        expect(entry(compact, 'starred'), isNot(contains('text')),
+            reason: 'a merged label made of a glyph is unreadable');
+        expect(entry(compact, 'starred'), containsPair('value', 'false'));
+        expect(_types(compact), isNot(contains('Checkbox')));
+
+        expect(entry(verbose, 'remember'), containsPair('text', 'Remember me'));
+        expect(entry(verbose, 'remember'), containsPair('value', '\uE88A'));
+        expect(entry(verbose, 'starred'), containsPair('text', '\uE88A'));
+        expect(entry(verbose, 'starred'), containsPair('value', 'false'));
+        expect(
+          verbose.where((e) => e['type'] == 'Checkbox').map((e) => e['value']),
+          ['true'],
+          reason: 'only the toggle whose state its owner did not take is '
+              'listed on its own',
+        );
+      });
+
+      testWidgets(
+          'lists its toggle on its own when its declared value matches the '
+          "toggle's state", (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: _DsCard<bool>(
+              value: 'true',
+              child: Checkbox(value: true, onChanged: (_) {}),
+            ),
+          ),
+        ));
+        final elements = finder.findInteractiveElements();
+
+        expect(
+          elements.firstWhere((e) => e['type'] == 'Checkbox')['value'],
+          'true',
+        );
+      });
     });
   });
 
@@ -616,6 +1328,302 @@ void main() {
               'CompactionMode.none');
       expect(field['label'], 'Email',
           reason: 'without the label an empty keyless field has no handle');
+    });
+
+    testWidgets('reports a TextFormField label read off its inner TextField',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TextFormField(
+              decoration: const InputDecoration(labelText: 'Title'),
+            ),
+          ),
+        ),
+      );
+
+      final field = _finder
+          .findInteractiveElements()
+          .firstWhere((e) => e['type'] == 'TextFormField');
+
+      expect(field['label'], 'Title');
+    });
+
+    for (final (name, field) in [
+      ('TextField', TextField()),
+      ('TextFormField', TextFormField()),
+    ]) {
+      testWidgets('reports the typed value of a $name without a controller',
+          (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(home: Scaffold(body: field)),
+        );
+        await tester.enterText(find.byType(EditableText), 'Groceries');
+        await tester.pump();
+
+        final element = _finder
+            .findInteractiveElements()
+            .firstWhere((e) => e['type'] == name);
+
+        expect(element['text'], 'Groceries',
+            reason: 'the value lives only in the internal controller');
+      });
+    }
+
+    testWidgets('an app extractText wins over the typed value of a field',
+        (tester) async {
+      final finder = ElementTreeFinder(
+        MarionetteConfiguration(
+          extractText: (element) =>
+              element.widget is TextFormField ? 'Title' : null,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: TextFormField())),
+      );
+      await tester.enterText(find.byType(EditableText), 'Groceries');
+      await tester.pump();
+
+      final element = finder
+          .findInteractiveElements()
+          .firstWhere((e) => e['type'] == 'TextFormField');
+
+      expect(element['text'], 'Title');
+    });
+
+    for (final value in [true, false, null]) {
+      testWidgets('reports Checkbox value $value', (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: Checkbox(value: value, tristate: true, onChanged: (_) {}),
+          ),
+        ));
+        final elements = _finder.findInteractiveElements();
+
+        expect(
+          elements.firstWhere((e) => e['type'] == 'Checkbox')['value'],
+          '$value',
+        );
+      });
+    }
+
+    testWidgets('reports CheckboxListTile value', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: CheckboxListTile(
+            value: true,
+            title: const Text('Brushed Teeth'),
+            onChanged: (_) {},
+          ),
+        ),
+      ));
+      final elements = _finder.findInteractiveElements();
+
+      expect(
+        elements.firstWhere((e) => e['type'] == 'CheckboxListTile')['value'],
+        'true',
+      );
+    });
+
+    for (final value in [true, false]) {
+      testWidgets('reports SwitchListTile value $value', (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: SwitchListTile(
+              value: value,
+              title: const Text('Wi-Fi'),
+              onChanged: (_) {},
+            ),
+          ),
+        ));
+        final elements = _finder.findInteractiveElements();
+
+        expect(
+          elements.firstWhere((e) => e['type'] == 'SwitchListTile')['value'],
+          '$value',
+        );
+      });
+    }
+
+    for (final (name, toggle, expected) in [
+      (
+        'CupertinoSwitch',
+        CupertinoSwitch(value: true, onChanged: (_) {}),
+        'true',
+      ),
+      (
+        'CupertinoCheckbox',
+        CupertinoCheckbox(value: null, tristate: true, onChanged: (_) {}),
+        'null',
+      ),
+    ]) {
+      testWidgets('reports $name value', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(home: Scaffold(body: Center(child: toggle))),
+        );
+        final elements = _finder.findInteractiveElements();
+
+        expect(
+          elements.firstWhere((e) => e['type'] == name)['value'],
+          expected,
+        );
+      });
+    }
+
+    for (final groupValue in [1, 2]) {
+      testWidgets(
+          'reports whether a Radio is selected (groupValue $groupValue)',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: Radio<int>(
+              value: 1,
+              // RadioGroup replaces these only in newer Flutter versions.
+              // ignore: deprecated_member_use
+              groupValue: groupValue,
+              // ignore: deprecated_member_use
+              onChanged: (_) {},
+            ),
+          ),
+        ));
+        final radio = _finder
+            .findInteractiveElements()
+            .firstWhere((e) => e['type'] == 'Radio<int>');
+
+        expect(radio['selected'], '${groupValue == 1}');
+        expect(radio.containsKey('value'), isFalse,
+            reason: "a radio's value is its option, not its state");
+      });
+    }
+
+    testWidgets('reports whether a RadioListTile and its Radio are selected',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: RadioListTile<int>(
+            value: 1,
+            // RadioGroup replaces these only in newer Flutter versions.
+            // ignore: deprecated_member_use
+            groupValue: 1,
+            // ignore: deprecated_member_use
+            onChanged: (_) {},
+            title: const Text('One'),
+          ),
+        ),
+      ));
+      final elements = _finder.findInteractiveElements();
+
+      expect(
+        elements
+            .firstWhere((e) => e['type'] == 'RadioListTile<int>')['selected'],
+        'true',
+      );
+      expect(
+        elements.firstWhere((e) => e['type'] == 'Radio<int>')['selected'],
+        'true',
+      );
+    });
+
+    testWidgets('reports whether a CupertinoRadio is selected', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: CupertinoRadio<int>(
+              value: 1,
+              // RadioGroup replaces these only in newer Flutter versions.
+              // ignore: deprecated_member_use
+              groupValue: 2,
+              // ignore: deprecated_member_use
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      ));
+      final elements = _finder.findInteractiveElements();
+
+      expect(
+        elements
+            .firstWhere((e) => e['type'] == 'CupertinoRadio<int>')['selected'],
+        'false',
+      );
+    });
+
+    testWidgets('a GestureDetector does not claim the state of a toggle in it',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: GestureDetector(
+            // So the row's empty middle, where hittability is probed, hits.
+            behavior: HitTestBehavior.opaque,
+            onTap: () {},
+            child: Row(
+              children: [
+                Checkbox(value: true, onChanged: (_) {}),
+                const Text('Remember me'),
+              ],
+            ),
+          ),
+        ),
+      ));
+      final elements = _finder.findInteractiveElements();
+
+      expect(
+        elements.firstWhere((e) => e['type'] == 'GestureDetector'),
+        isNot(contains('value')),
+      );
+      expect(
+        elements.firstWhere((e) => e['type'] == 'Checkbox')['value'],
+        'true',
+      );
+    });
+
+    testWidgets('lists a checkbox in a text field suffix on its own',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: TextField(
+            decoration: InputDecoration(
+              suffixIcon: Checkbox(value: true, onChanged: (_) {}),
+            ),
+          ),
+        ),
+      ));
+      final elements = _finder.findInteractiveElements();
+
+      expect(
+        elements.firstWhere((e) => e['type'] == 'TextField'),
+        isNot(contains('value')),
+      );
+      expect(
+        elements.firstWhere((e) => e['type'] == 'Checkbox')['value'],
+        'true',
+      );
+    });
+
+    testWidgets('lists a switch in a button on its own', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ElevatedButton(
+            onPressed: () {},
+            child: Row(
+              children: [
+                const Text('Wi-Fi'),
+                Switch(value: true, onChanged: (_) {}),
+              ],
+            ),
+          ),
+        ),
+      ));
+      final elements = _finder.findInteractiveElements();
+
+      expect(
+        elements.firstWhere((e) => e['type'] == 'ElevatedButton'),
+        isNot(contains('value')),
+      );
+      expect(
+        elements.firstWhere((e) => e['type'] == 'Switch')['value'],
+        'true',
+      );
     });
   });
 
@@ -780,6 +1788,127 @@ void main() {
       }
       expect(compactBounds['x'], (verboseBounds['x']! as double).round());
     });
+
+    testWidgets('drops icon glyphs and keeps the icon semantic label',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                Icon(Icons.home),
+                Icon(Icons.search, semanticLabel: 'Search'),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final verbose =
+          _finder.findInteractiveElements(compaction: CompactionMode.none);
+      expect(verbose.where((e) => e['type'] == 'RichText'), hasLength(2),
+          reason: 'CompactionMode.none keeps the glyphs');
+
+      final compact =
+          _finder.findInteractiveElements(compaction: CompactionMode.compact);
+      expect(compact.map((e) => e['text']), ['Search'],
+          reason: 'a private-use glyph is unreadable and unmatchable');
+    });
+
+    testWidgets('drops an icon glyph from a kept element\'s properties',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                Text('\uE88A', key: ValueKey('glyph')),
+                Text('Home', key: ValueKey('label')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final verbose = _finder
+          .findInteractiveElements(compaction: CompactionMode.none)
+          .firstWhere((e) => e['key'] == 'glyph');
+      expect(verbose, containsPair('text', '\uE88A'),
+          reason: 'CompactionMode.none keeps the glyph as text');
+      expect(verbose, containsPair('data', '\uE88A'),
+          reason: 'CompactionMode.none keeps the glyph as data');
+
+      final compact =
+          _finder.findInteractiveElements(compaction: CompactionMode.compact);
+      expect(
+        compact.firstWhere((e) => e['key'] == 'glyph'),
+        isNot(anyOf(contains('data'), contains('text'))),
+        reason: 'Text also declares its glyph as `data`',
+      );
+      expect(compact.firstWhere((e) => e['key'] == 'label')['text'], 'Home');
+    });
+
+    testWidgets('drops an icon glyph from a supplementary private-use plane',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: Center(child: Icon(Icons.onetwothree))),
+        ),
+      );
+
+      final verbose =
+          _finder.findInteractiveElements(compaction: CompactionMode.none);
+      expect(verbose.where((e) => e['type'] == 'RichText'), hasLength(1),
+          reason: 'CompactionMode.none keeps the glyph');
+
+      final compact =
+          _finder.findInteractiveElements(compaction: CompactionMode.compact);
+      expect(compact.where((e) => e['type'] == 'RichText'), isEmpty,
+          reason: 'U+F04B5 is one private-use code point, not two surrogates');
+    });
+
+    testWidgets('keeps text that mixes a glyph with readable words',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: Center(child: Text('\uE88A Home'))),
+        ),
+      );
+
+      final compact =
+          _finder.findInteractiveElements(compaction: CompactionMode.compact);
+      expect(compact.map((e) => e['text']), contains('\uE88A Home'),
+          reason: 'TextMatcher matches the exact text, glyph included');
+    });
+
+    testWidgets('drops a glyph at the end of the BMP private-use area only',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                Text('\uF8FF', key: ValueKey('lastPrivateUse')),
+                Text('\uF900', key: ValueKey('firstCjkCompatibility')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final compact =
+          _finder.findInteractiveElements(compaction: CompactionMode.compact);
+      expect(
+        compact.firstWhere((e) => e['key'] == 'lastPrivateUse'),
+        isNot(anyOf(contains('data'), contains('text'))),
+        reason: 'U+F8FF is the last private-use code point of the BMP',
+      );
+      expect(
+        compact.firstWhere((e) => e['key'] == 'firstCjkCompatibility')['text'],
+        '\uF900',
+        reason: 'U+F900 is a CJK compatibility ideograph',
+      );
+    });
   });
 
   group('ElementTreeFinder compaction configuration', () {
@@ -922,16 +2051,38 @@ class _DsTile extends StatelessWidget {
 }
 
 class _DsCard<T> extends StatelessWidget {
-  const _DsCard({required this.child});
+  const _DsCard({required this.child, this.value, super.key});
 
   final Widget child;
+  final String? value;
 
   @override
   Widget build(BuildContext context) => _DsBox(child: child);
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(StringProperty('value', value));
+  }
 }
 
 class _AppButton extends ElevatedButton {
   const _AppButton() : super(onPressed: _noop, child: const Text('App'));
 
   static void _noop() {}
+}
+
+class _DsField extends StatelessWidget {
+  const _DsField({required this.label, required this.controller});
+
+  final String label;
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [Text(label), TextField(controller: controller)],
+    );
+  }
 }

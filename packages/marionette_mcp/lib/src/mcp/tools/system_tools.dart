@@ -6,11 +6,14 @@ import 'base_tool.dart';
 import 'tool_results.dart';
 
 /// MCP tool `hot_reload`.
+///
+/// [onAppCodeChanged] runs before it changes the app's code.
 class HotReloadTool extends BaseTool {
-  HotReloadTool(this.connector, this.logger);
+  HotReloadTool(this.connector, this.logger, {required this.onAppCodeChanged});
 
   final VmServiceConnector connector;
   final logging.Logger logger;
+  final void Function() onAppCodeChanged;
 
   @override
   String get name => 'hot_reload';
@@ -34,6 +37,7 @@ class HotReloadTool extends BaseTool {
     RequestHandlerExtra extra,
   ) async {
     logger.info('Performing hot reload');
+    onAppCodeChanged();
 
     try {
       final reloaded = await connector.hotReload();
@@ -59,11 +63,14 @@ class HotReloadTool extends BaseTool {
 }
 
 /// MCP tool `hot_restart`.
+///
+/// [onAppCodeChanged] runs before it changes the app's code.
 class HotRestartTool extends BaseTool {
-  HotRestartTool(this.connector, this.logger);
+  HotRestartTool(this.connector, this.logger, {required this.onAppCodeChanged});
 
   final VmServiceConnector connector;
   final logging.Logger logger;
+  final void Function() onAppCodeChanged;
 
   @override
   String get name => 'hot_restart';
@@ -88,6 +95,7 @@ class HotRestartTool extends BaseTool {
     RequestHandlerExtra extra,
   ) async {
     logger.info('Performing hot restart');
+    onAppCodeChanged();
 
     try {
       final restarted = await connector.hotRestart();

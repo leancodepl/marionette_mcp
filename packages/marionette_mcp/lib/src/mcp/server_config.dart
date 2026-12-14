@@ -2,7 +2,12 @@ import 'package:args/args.dart';
 
 /// Command-line configuration for the standalone Marionette MCP server.
 class ServerConfig {
-  const ServerConfig({this.logLevel = 'INFO', this.logFile, this.ssePort});
+  const ServerConfig({
+    this.logLevel = 'INFO',
+    this.logFile,
+    this.ssePort,
+    this.enableNativeLane = true,
+  });
 
   /// Parses server options, rejecting an invalid SSE port instead of
   /// silently falling back to stdio.
@@ -16,6 +21,7 @@ class ServerConfig {
       logLevel: (results.option('log-level') ?? 'INFO').toUpperCase(),
       logFile: results.option('log-file'),
       ssePort: port,
+      enableNativeLane: results.flag('native'),
     );
   }
 
@@ -28,6 +34,10 @@ class ServerConfig {
   /// Legacy SSE listener port. Null selects the default stdio transport.
   final int? ssePort;
 
+  /// Whether the native lane's tools (`native_*`) and instructions are
+  /// registered.
+  final bool enableNativeLane;
+
   /// Adds the common options to an executable or CLI subcommand parser.
   static void addOptions(ArgParser parser) {
     parser
@@ -39,7 +49,11 @@ class ServerConfig {
       ..addOption('log-file',
           help: 'Path to log file. If not set, logs to stderr.')
       ..addOption('sse-port',
-          help: 'Port for SSE server. If not set, uses stdio transport.');
+          help: 'Port for SSE server. If not set, uses stdio transport.')
+      ..addFlag('native',
+          defaultsTo: true,
+          help: 'Register the native lane tools (native_*). '
+              '--no-native leaves them and their instructions out.');
   }
 
   /// Builds the standalone executable parser.

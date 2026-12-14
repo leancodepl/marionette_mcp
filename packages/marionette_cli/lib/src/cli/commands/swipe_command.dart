@@ -29,8 +29,12 @@ class SwipeCommand extends InstanceCommand {
       ..addOption('start-y',
           help: 'Start Y coordinate for coordinate-based swipe.')
       ..addOption('end-x', help: 'End X coordinate for coordinate-based swipe.')
-      ..addOption('end-y',
-          help: 'End Y coordinate for coordinate-based swipe.');
+      ..addOption('end-y', help: 'End Y coordinate for coordinate-based swipe.')
+      ..addOption(
+        'hold-duration',
+        help: 'Milliseconds to hold the pointer down before it moves, in '
+            'either mode. For widgets that start a drag on long press.',
+      );
   }
 
   final InstanceRegistry _registry;
@@ -117,12 +121,27 @@ class SwipeCommand extends InstanceCommand {
       }
 
       final distance = argResults?['distance'] as String;
-      _ensureNumber('--distance', distance);
+      final parsedDistance = _ensureNumber('--distance', distance);
+      if (parsedDistance <= 0) {
+        usageException(
+            '--distance must be a positive number, got "$distance".');
+      }
 
       swipeArgs
         ..addAll(matcher)
         ..['direction'] = direction
         ..['distance'] = distance;
+    }
+
+    if (argResults?['hold-duration'] case final String holdDurationStr) {
+      final holdDuration = int.tryParse(holdDurationStr);
+      if (holdDuration == null || holdDuration <= 0) {
+        usageException(
+          '--hold-duration must be a positive integer, got: '
+          '"$holdDurationStr"',
+        );
+      }
+      swipeArgs['holdDuration'] = holdDuration;
     }
 
     final response = await connector.swipe(swipeArgs);
@@ -131,9 +150,11 @@ class SwipeCommand extends InstanceCommand {
     return 0;
   }
 
-  void _ensureNumber(String flag, String value) {
-    if (double.tryParse(value) == null) {
-      usageException('$flag must be a number, got "$value".');
+  double _ensureNumber(String flag, String value) {
+    final parsed = double.tryParse(value);
+    if (parsed == null || !parsed.isFinite) {
+      usageException('$flag must be a finite number, got "$value".');
     }
+    return parsed;
   }
 }

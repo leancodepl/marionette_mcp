@@ -58,8 +58,8 @@ class DsSecondaryButton extends DsButton {
 
 /// A generic select. Tapping it moves to the next option.
 ///
-/// Its runtime type is `DsSelect<String>`, `DsSelect<int>`, … — a Type-based
-/// check (`type == DsSelect`) matches none of them, `is DsSelect` matches all.
+/// Its runtime type is `DsSelect<String>`, `DsSelect<int>`, …, and
+/// `is DsSelect` matches all of them.
 class DsSelect<T> extends StatelessWidget {
   const DsSelect({
     super.key,
@@ -122,6 +122,37 @@ class DsTile extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: content,
+    );
+  }
+}
+
+/// A labelled switch row; tapping anywhere on it flips the switch.
+///
+/// Marionette lists it as one element (see `main.dart`) and reads the state
+/// of the [Switch] inside it, so the inner switch is not listed on its own.
+class DsToggle extends StatelessWidget {
+  const DsToggle({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onChanged(!value),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
     );
   }
 }

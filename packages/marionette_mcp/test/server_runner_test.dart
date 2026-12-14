@@ -13,7 +13,11 @@ void main() {
     // A directory cannot be opened as the log file. This fails before any
     // transport starts, so the public runner must report the startup failure.
     expect(
-      await runMcpServer(logLevel: 'INFO', logFile: directory.path),
+      await runMcpServer(
+        logLevel: 'INFO',
+        enableNativeLane: false,
+        logFile: directory.path,
+      ),
       1,
     );
   });
@@ -29,6 +33,7 @@ void main() {
     expect(
       await runMcpServer(
         logLevel: 'INFO',
+        enableNativeLane: false,
         logFile: log.path,
         ssePort: listener.port,
       ),

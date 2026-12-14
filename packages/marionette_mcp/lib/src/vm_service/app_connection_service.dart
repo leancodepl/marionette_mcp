@@ -1,12 +1,21 @@
+import 'dart:async';
+
 import 'package:logging/logging.dart' as logging;
 
 import '../session/session.dart';
 import '../session/session_manager.dart';
 import '../version.g.dart' as v;
+import 'ui_support_library.dart';
+import 'ui_support_report.dart';
 import 'vm_service_connector.dart';
 
 /// The phase in which an app connection failed.
-enum AppConnectionFailureKind { versionMismatch, versionCheck, connection }
+enum AppConnectionFailureKind {
+  versionMismatch,
+  versionCheck,
+  connection,
+  timeout,
+}
 
 /// A connection failure without transport-specific presentation.
 final class AppConnectionFailure {
@@ -24,6 +33,8 @@ final class AppConnectionResult {
     required this.uri,
     this.session,
     this.reportWarning,
+    this.uiSupport,
+    this.uiSupportError,
     this.failure,
   });
 
@@ -31,6 +42,11 @@ final class AppConnectionResult {
   final String uri;
   final Session? session;
   final Object? reportWarning;
+
+  /// The app's UI integrations against the required scope, or null with
+  /// [uiSupportError] when they could not be checked.
+  final UiSupportReport? uiSupport;
+  final Object? uiSupportError;
   final AppConnectionFailure? failure;
 }
 
@@ -48,6 +64,7 @@ class AppConnectionService {
     VmServiceConnector? connector,
     SessionManager? sessionManager,
     this.expectedVersion = v.version,
+    this.connectTimeout = VmServiceConnector.defaultConnectTimeout,
     logging.Logger? logger,
     this.onConnected,
     this.onRetired,
@@ -59,6 +76,10 @@ class AppConnectionService {
   final VmServiceConnector connector;
   final SessionManager sessionManager;
   final String expectedVersion;
+
+  /// How long [connect] waits for the app, from opening the connection to
+  /// the last setup call.
+  final Duration connectTimeout;
   final logging.Logger logger;
   final Future<void> Function()? onConnected;
   final void Function()? onRetired;
@@ -67,9 +88,19 @@ class AppConnectionService {
   bool _disposed = false;
   int _generation = 0;
   Session? _session;
+  Set<UiSupportLibrary>? _requiredUiLibraries;
 
   bool get isDisposed => _disposed;
   Session? get session => _session;
+
+  /// The UI libraries a source preflight confirmed for the connected app,
+  /// from [connect]; null when it gave none. Holds only for the current
+  /// connection and code, so a reconnect, [appCodeChanged] or disconnect
+  /// clears it.
+  Set<UiSupportLibrary>? get requiredUiLibraries => _requiredUiLibraries;
+
+  /// Called before a hot reload or hot restart changes the app's code.
+  void appCodeChanged() => _requiredUiLibraries = null;
 
   /// Whether work belongs to the currently active transition.
   bool ownsConnection(int generation) =>
@@ -87,15 +118,54 @@ class AppConnectionService {
   }
 
   /// Connects and performs the binding handshake before opening a report.
+  ///
+  /// [requiredUiLibraries] is the scope the app's UI integrations are
+  /// reported against. The whole call gives up after [connectTimeout].
   Future<AppConnectionResult> connect({
     required String uri,
     String? sessionTitle,
     String? sessionDir,
+    Set<UiSupportLibrary>? requiredUiLibraries,
   }) async {
     final generation = ++_generation;
     logger.info('Connecting to app at $uri');
     _setSession(null);
+    _requiredUiLibraries = null;
     onRetired?.call();
+    try {
+      return await _connect(
+        generation,
+        uri: uri,
+        sessionTitle: sessionTitle,
+        sessionDir: sessionDir,
+        requiredUiLibraries: requiredUiLibraries,
+      ).timeout(connectTimeout);
+    } on TimeoutException {
+      logger.severe('Timed out connecting to app at $uri');
+      // The attempt keeps running in the background; retiring its generation
+      // stops it from changing the connection, the tools or the session.
+      if (ownsConnection(generation)) {
+        ++_generation;
+        onRetired?.call();
+        unawaited(connector.disconnect());
+      }
+      return AppConnectionResult(
+        generation: generation,
+        uri: uri,
+        failure: const AppConnectionFailure(AppConnectionFailureKind.timeout),
+      );
+    }
+  }
+
+  Future<AppConnectionResult> _connect(
+    int generation, {
+    required String uri,
+    required String? sessionTitle,
+    required String? sessionDir,
+    required Set<UiSupportLibrary>? requiredUiLibraries,
+  }) async {
+    UiSupportReport? uiSupport;
+    Object? uiSupportError;
     AppConnectionResult result({
       Session? session,
       Object? reportWarning,
@@ -106,12 +176,14 @@ class AppConnectionService {
           uri: uri,
           session: session,
           reportWarning: reportWarning,
+          uiSupport: uiSupport,
+          uiSupportError: uiSupportError,
           failure: failure,
         );
 
     try {
       _ensureCurrent(generation);
-      await connector.connect(uri);
+      await connector.connect(uri, timeout: connectTimeout);
       _ensureCurrent(generation);
       try {
         final bindingVersion = await connector.getVersion();
@@ -151,7 +223,16 @@ class AppConnectionService {
           err,
         );
       }
+      try {
+        uiSupport = await connector.inspectUiSupport(
+          requiredLibraries: requiredUiLibraries,
+        );
+      } catch (err) {
+        logger.warning('Failed to check UI integrations', err);
+        uiSupportError = err;
+      }
       _ensureCurrent(generation);
+      _requiredUiLibraries = requiredUiLibraries;
       if (!reportsEnabled) {
         _setSession(null);
         return result();
@@ -188,6 +269,7 @@ class AppConnectionService {
     final generation = ++_generation;
     final closingSession = _session;
     logger.info('Disconnecting from app');
+    _requiredUiLibraries = null;
     try {
       onRetired?.call();
       await connector.disconnect();
@@ -203,6 +285,7 @@ class AppConnectionService {
   Future<void> dispose() async {
     _disposed = true;
     ++_generation;
+    _requiredUiLibraries = null;
     onRetired?.call();
     _setSession(null);
     await connector.disconnect();
