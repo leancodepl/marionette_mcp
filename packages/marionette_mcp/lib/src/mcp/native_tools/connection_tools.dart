@@ -5,6 +5,7 @@ import 'package:marionette_mcp/src/native_service/native_service_context.dart';
 import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
 import 'package:marionette_mcp/src/mcp/step_logging.dart';
 import 'package:marionette_mcp/src/mcp/tools/tool_runner.dart';
+import 'package:marionette_mcp/src/mcp/tools/tool_results.dart';
 import 'package:marionette_mcp/src/session/report_steps.dart';
 import 'package:marionette_mcp/src/session/session.dart';
 import 'package:marionette_mcp/src/session/session_manager.dart';
@@ -35,6 +36,7 @@ void registerNativeConnectionTools(
           'has opened one; a Flutter connect with the same session_title '
           'then joins it.',
       annotations: const ToolAnnotations(title: 'Connect Native Connector'),
+      outputSchema: messageOutputSchema,
       inputSchema: ToolInputSchema(
         properties: {
           'platform': JsonSchema.string(
@@ -81,6 +83,7 @@ void registerNativeConnectionTools(
           'session report native_connect opened, unless a Flutter connect '
           'joined it.',
       annotations: const ToolAnnotations(title: 'Disconnect Native Connector'),
+      outputSchema: messageOutputSchema,
       inputSchema: const ToolInputSchema(properties: {}),
       callback: (args, extra) async {
         final result = await handleNativeDisconnect(context);
@@ -123,15 +126,8 @@ CallToolResult _openNativeSession(
           'logged: $e';
     }
   }
-  final noted = CallToolResult(
-    content: [
-      for (final content in result.content)
-        if (content case TextContent(:final text))
-          TextContent(text: '$text\n$note')
-        else
-          content,
-    ],
-  );
+  final message = result.structuredContent!['message'] as String;
+  final noted = messageResult('$message\n$note');
   if (opened != null) stepLogger.logStep('native_connect', args, noted);
   return noted;
 }
@@ -149,13 +145,9 @@ CallToolResult _endNativeSession(
   if (stepLogger.nativeSession == null || session == null || result.isError) {
     return result;
   }
-  final ended = CallToolResult(
-    content: [
-      TextContent(
-        text: 'Successfully disconnected native connector\n'
-            'Session: ${session.directory.path}\n$reportNudge',
-      ),
-    ],
+  final ended = messageResult(
+    'Successfully disconnected native connector\n'
+    'Session: ${session.directory.path}\n$reportNudge',
   );
   stepLogger
     ..session = null
@@ -185,13 +177,8 @@ Future<CallToolResult> handleNativeConnect(
   );
   return runTool(logger, 'connect native connector', () async {
     await context.connect(platform, serial: serial, udid: udid);
-    return CallToolResult(
-      content: [
-        TextContent(
-          text: 'Successfully connected native connector '
-              '(platform=${platform.name})',
-        ),
-      ],
+    return messageResult(
+      'Successfully connected native connector (platform=${platform.name})',
     );
   });
 }
@@ -202,10 +189,6 @@ Future<CallToolResult> handleNativeDisconnect(NativeServiceContext context) {
   logger.info('Disconnecting native connector');
   return runTool(logger, 'disconnect native connector', () async {
     await context.dispose();
-    return CallToolResult(
-      content: [
-        const TextContent(text: 'Successfully disconnected native connector'),
-      ],
-    );
+    return messageResult('Successfully disconnected native connector');
   });
 }

@@ -74,6 +74,7 @@ void registerNativeInspectionTools(
         readOnlyHint: true,
         idempotentHint: true,
       ),
+      outputSchema: _elementsOutputSchema,
       inputSchema: ToolInputSchema(
         properties: {
           ...nativeSelectorProperties(withIndex: false),
@@ -108,6 +109,7 @@ void registerNativeInspectionTools(
         title: 'Native Wait For',
         readOnlyHint: true,
       ),
+      outputSchema: _waitForOutputSchema,
       inputSchema: ToolInputSchema(
         properties: {
           ...nativeSelectorProperties(withIndex: false),
@@ -160,15 +162,48 @@ Future<CallToolResult> handleNativeGetElements(
           (!clickableOnly || element.clickable) &&
           filter.matches(element),
     );
+    final listed = elements.map((e) => e.toJson()).toList();
     final payload = <String, dynamic>{
-      'elements': elements.map((e) => e.toJson()).toList(),
+      'elements': listed,
       if (includeForegroundApp) 'foregroundApp': foregroundApp,
     };
     return CallToolResult(
       content: [TextContent(text: jsonEncode(payload))],
+      structuredContent: {...payload, 'count': listed.length},
     );
   });
 }
+
+final _elementsOutputSchema = ToolOutputSchema(
+  properties: {
+    'elements': JsonSchema.array(
+      items: JsonSchema.object(properties: {}, additionalProperties: true),
+    ),
+    'count': JsonSchema.integer(),
+    'foregroundApp': JsonSchema.anyOf(
+      [JsonSchema.string(), JsonSchema.nullValue()],
+      description: 'Present unless includeForegroundApp is false; null when '
+          'the lookup failed.',
+    ),
+  },
+  required: ['elements', 'count'],
+);
+
+final _waitForOutputSchema = ToolOutputSchema(
+  properties: {
+    'state': JsonSchema.string(
+      enumValues: NativeWaitState.values.map((s) => s.name).toList(),
+    ),
+    'selector': JsonSchema.string(),
+    'elapsedMs': JsonSchema.integer(),
+    'element': JsonSchema.object(
+      properties: {},
+      additionalProperties: true,
+      description: 'The matching element, for state visible.',
+    ),
+  },
+  required: ['state', 'selector', 'elapsedMs'],
+);
 
 /// Handles `native_wait_for`.
 Future<CallToolResult> handleNativeWaitFor(
@@ -308,18 +343,18 @@ final class _NativeWait {
     }
   }
 
-  CallToolResult _succeeded(NativeElement? match) => CallToolResult(
-        content: [
-          TextContent(
-            text: jsonEncode({
-              'state': state.name,
-              'selector': selector.describe(),
-              'elapsedMs': _stopwatch.elapsedMilliseconds,
-              if (match != null) 'element': match.toJson(),
-            }),
-          ),
-        ],
-      );
+  CallToolResult _succeeded(NativeElement? match) {
+    final result = {
+      'state': state.name,
+      'selector': selector.describe(),
+      'elapsedMs': _stopwatch.elapsedMilliseconds,
+      if (match != null) 'element': match.toJson(),
+    };
+    return CallToolResult(
+      content: [TextContent(text: jsonEncode(result))],
+      structuredContent: result,
+    );
+  }
 
   /// Fails the wait. A system surface in front of the app is the usual
   /// reason an element never appears, so the error names the foreground app.

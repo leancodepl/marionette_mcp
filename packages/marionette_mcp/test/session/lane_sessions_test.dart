@@ -128,7 +128,11 @@ void main() {
 
   test('a native-only run gets one report, ended by native_disconnect',
       () async {
-    await nativeConnect(title: 'permissions');
+    final connected = await call('native_connect', {
+      'platform': 'android',
+      'session_title': 'permissions',
+      'session_dir': tempDir.path,
+    });
     await call('native_tap', {'x': 10, 'y': 20});
     device.errorsOnce.add(
       NativeOperationFailedException('Could not type "$_canary"'),
@@ -142,10 +146,12 @@ void main() {
     expect(steps.last, contains('native_disconnect -> Successfully'));
     expect(steps[2], contains('error: Could not type "[redacted]"'));
     expect(steps.join('\n'), isNot(contains(_canary)));
-    expect(
-      (disconnected.content.single as TextContent).text,
-      contains('Write report.md now.'),
-    );
+    final disconnectedText = (disconnected.content.single as TextContent).text;
+    expect(disconnectedText, contains('Write report.md now.'));
+    expect(disconnected.structuredContent, {'message': disconnectedText});
+    final connectedText = (connected.content.single as TextContent).text;
+    expect(connectedText, contains('Opened session: '));
+    expect(connected.structuredContent, {'message': connectedText});
   });
 
   test('native_connect without a title or directory opens no report', () async {

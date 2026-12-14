@@ -31,6 +31,7 @@ void registerNativeScreenshotTools(
       title: 'Native Take Screenshot',
       readOnlyHint: true,
     ),
+    outputSchema: _screenshotOutputSchema,
     inputSchema: ToolInputSchema(
       properties: {
         'inline': JsonSchema.boolean(
@@ -87,6 +88,11 @@ Future<CallToolResult> handleNativeTakeScreenshot(
           ImageContent(data: pngBase64, mimeType: 'image/png'),
           if (note != null) TextContent(text: note),
         ],
+        structuredContent: {
+          'count': 1,
+          'inline': true,
+          if (note != null) 'note': note,
+        },
       );
     }
     final path = session!.saveScreenshots([pngBase64]).single;
@@ -96,6 +102,25 @@ Future<CallToolResult> handleNativeTakeScreenshot(
           text: 'Saved 1 screenshot(s):\n$path${note == null ? '' : '\n$note'}',
         ),
       ],
+      structuredContent: {
+        'count': 1,
+        'inline': false,
+        'paths': [path],
+        if (note != null) 'note': note,
+      },
     );
   });
 }
+
+final _screenshotOutputSchema = ToolOutputSchema(
+  properties: {
+    'count': JsonSchema.integer(),
+    'inline': JsonSchema.boolean(),
+    'paths': JsonSchema.array(items: JsonSchema.string()),
+    'note': JsonSchema.string(
+      description: 'How image coordinates map to native x/y when the '
+          'capture was downscaled.',
+    ),
+  },
+  required: ['count', 'inline'],
+);
