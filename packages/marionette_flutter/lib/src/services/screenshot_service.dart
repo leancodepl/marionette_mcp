@@ -90,8 +90,6 @@ class ScreenshotService {
       return null;
     }
 
-    // The size the layer tree is composited at, which is not the view's
-    // physical size when the binding scales the root into the window.
     final size = compositedPhysicalSize(view);
     if (size.isEmpty) {
       debugPrint('ScreenshotService: Skipping view: Physical size is empty.');

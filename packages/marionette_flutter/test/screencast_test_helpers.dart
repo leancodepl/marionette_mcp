@@ -34,6 +34,12 @@ class FakeScreencastService extends ScreencastService {
   }
 }
 
+/// The RGBA values of the pixel at [x], [y] in [frame].
+List<int> pixelAt(CapturedFrame frame, int x, int y) {
+  final offset = (y * frame.width + x) * 4;
+  return frame.bytes.sublist(offset, offset + 4);
+}
+
 /// Creates a fake [ScreencastFrame] with synthetic RGBA data.
 ScreencastFrame fakeFrame({
   int timestampMs = 1000,

@@ -61,7 +61,7 @@ typedef FrameCapturer = Future<CapturedFrame?> Function(
 ///
 /// If [targetWidth] and [targetHeight] are provided, the scene is scaled to
 /// those dimensions in the same rasterization pass. Otherwise captures at the
-/// view's physical size. Returns raw RGBA bytes via [ImageByteFormat.rawRgba]
+/// size the view is composited at (see [compositedPhysicalSize]). Returns raw RGBA bytes via [ImageByteFormat.rawRgba]
 /// — essentially free compared to PNG encoding.
 Future<CapturedFrame?> defaultFrameCapturer(
   RenderView renderView, {
@@ -196,9 +196,9 @@ class ScreencastService {
     if (stopwatch == null) return;
 
     final renderView = WidgetsBinding.instance.renderViews.first;
-    final physicalSize = compositedPhysicalSize(renderView);
-    final nativeWidth = physicalSize.width.round();
-    final nativeHeight = physicalSize.height.round();
+    final compositedSize = compositedPhysicalSize(renderView);
+    final nativeWidth = compositedSize.width.round();
+    final nativeHeight = compositedSize.height.round();
 
     // Compute target dimensions, applying maxSize constraint if set.
     final (targetWidth, targetHeight) =
