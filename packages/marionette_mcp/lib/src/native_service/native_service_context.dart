@@ -32,7 +32,9 @@ Future<NativeConnector> _connectPlatform(
 /// Context for managing the optional native automation session. Its MCP
 /// tools are registered by `registerNativeTools`.
 ///
-/// Independent of [VmServiceContext] — Flutter `connect` and
+/// The MCP server's `VmServiceContext` creates and disposes it when the
+/// native lane is on; the CLI owns its own. Its device session is separate
+/// from the Flutter VM-service connection: Flutter `connect` and
 /// `native_connect` can be used separately or together.
 final class NativeServiceContext {
   NativeServiceContext({

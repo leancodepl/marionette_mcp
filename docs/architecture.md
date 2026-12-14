@@ -54,14 +54,18 @@ transitions; `ScreenshotService` owns capture and file numbering. Tools translat
 arguments and typed outcomes. Simple app operations can call the connector
 directly without an extra service wrapper.
 
-`createAllTools` is the single catalog used by registration and structured-output
-tests. Adapters execute directly; shared result envelopes and ancestor descriptions
-have one definition. Operation-specific schemas and recovery messages stay local.
+`createAllTools` is the catalog of the built-in Flutter tools, used by registration
+and structured-output tests. `registerMcpTools` adds the app's extension tools
+through `DynamicExtensionTools` and, with the native lane on, the `native_*` tools
+through `registerNativeTools`. Adapters execute directly; shared result envelopes
+and ancestor descriptions have one definition. Operation-specific schemas and recovery messages stay local.
 The architecture test enforces entrypoints and dependency direction.
 
-Two temporary exports support the unchanged CLI's internal imports:
-`src/mcp_server_runner.dart` and `src/session/step_logger.dart`. Its migration to
-the public entrypoints removes these bridges; runtime code does not use them.
+The CLI still imports `src/` directly: the VM connector, sessions, video, the
+native service and the `native_*` handlers in `src/mcp/native_tools`. Two of its
+imports are export-only bridges to moved code: `src/mcp_server_runner.dart`
+(`runMcpServer`) and `src/session/step_logger.dart` (step formatting). Moving the
+CLI to the public entrypoints removes the bridges; runtime code does not use them.
 
 ## Ownership and shutdown
 
@@ -104,7 +108,8 @@ return text and images only.
 1. Put reusable workflow, state, or persistence in an MCP-independent service.
 2. Implement a `BaseTool` with schemas and result/error mapping; inject its
    dependencies through the constructor.
-3. Add it once to `createAllTools`.
+3. Add it once to `createAllTools`. A native tool is a handler plus a register
+   function in `src/mcp/native_tools`, called from `registerNativeTools`.
 4. Test service behavior, adapter outputs/errors, and public SDK interaction.
    Update consumer guidance for observable changes.
 
@@ -122,8 +127,9 @@ pending WebSocket upgrades, EOF, signals, SSE, and startup failures.
 
 Minimum-version CI selects separate Dart and Flutter workspace groups:
 Flutter 3.27's `flutter_test` pins `meta` 1.15, while `mcp_dart` 2.4.3 requires
-1.16+. Temporary `pubspec_overrides.yaml` files select members without changing
-dependency constraints; `--no-example` excludes Flutter examples from Dart checks.
+1.16+. `tool/check_min_sdk.dart` copies the members of each group into a temporary
+workspace without changing dependency constraints; `--no-example` excludes Flutter
+examples from the Dart group.
 Normal CI validates the full workspace on the pinned Flutter SDK. The full
 workspace and MCP package's Flutter example require that newer SDK. Flutter 3.27
 apps remain supported with the binding and a separately installed server.
