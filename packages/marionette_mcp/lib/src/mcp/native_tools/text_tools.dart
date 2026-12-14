@@ -2,11 +2,12 @@ import 'package:marionette_mcp/src/native_service/native_connector.dart';
 import 'package:marionette_mcp/src/native_service/native_exceptions.dart';
 import 'package:marionette_mcp/src/native_service/native_selector.dart';
 import 'package:marionette_mcp/src/native_service/native_service_context.dart';
-import 'package:marionette_mcp/src/native_service/tools/arg_validation.dart';
-import 'package:marionette_mcp/src/native_service/tools/native_tool_runner.dart';
-import 'package:marionette_mcp/src/native_service/tools/selector_args.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/native_tool_runner.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/selector_args.dart';
 import 'package:marionette_mcp/src/native_service/webdriver_client.dart';
-import 'package:marionette_mcp/src/session/step_logger.dart';
+import 'package:marionette_mcp/src/mcp/step_logging.dart';
+import 'package:marionette_mcp/src/mcp/tools/tool_results.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 /// Registers native text-entry tools.
@@ -29,6 +30,7 @@ void registerNativeTextTools(
         '$nativeSelectorRules '
         'Requires native_connect.',
     annotations: const ToolAnnotations(title: 'Native Enter Text'),
+    outputSchema: messageOutputSchema,
     inputSchema: ToolInputSchema(
       properties: {
         'text': JsonSchema.string(
@@ -90,9 +92,7 @@ Future<CallToolResult> handleNativeEnterText(
     } on WebDriverException catch (error) {
       throw _withoutMessage(error);
     }
-    return CallToolResult(
-      content: [TextContent(text: 'Successfully entered text into $target')],
-    );
+    return messageResult('Successfully entered text into $target');
   });
 }
 

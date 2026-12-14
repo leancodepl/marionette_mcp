@@ -1,4 +1,4 @@
-import 'package:marionette_mcp/src/native_service/tools/arg_validation.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
 import 'package:test/test.dart';
 
 enum _Key { volumeUp }

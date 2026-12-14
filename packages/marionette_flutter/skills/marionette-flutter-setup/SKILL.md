@@ -164,11 +164,14 @@ covers generic widgets (`MySelect()` matches `MySelect<String>`) and
 subclasses (`MyButton()` matches `MyPrimaryButton extends MyButton`), and can
 read the widget's fields to decide per instance. `extractText` can also walk
 the subtree when a label is itself a widget rather than a plain string.
-If the app still uses the deprecated `isInteractiveWidget: (type) => ...` or
-`shouldStopTraversal: (type) => ...`, move it to `isInteractiveElement` /
-`shouldStopTraversalAtElement`: a `Type` only compares with exact `==`, so it
-silently misses generic and subclassed widgets. While both are set, their
-results are combined with OR.
+Marionette 1.0.0 removed the `Type`-based `isInteractiveWidget: (type) => ...`
+and `shouldStopTraversal: (type) => ...`, so an app that still passes them
+fails to compile. Move each to `isInteractiveElement` /
+`shouldStopTraversalAtElement`: replace `type == MyWidget` with
+`element.widget is MyWidget`. Code that called the removed
+`configuration.isInteractiveWidgetType(type)` or
+`configuration.shouldStopAtType(type)` calls
+`isElementInteractive(element)` or `shouldStopAtElement(element)` instead.
 Custom-painted text and badges reach no `Text` widget at all, and a
 `WidgetSpan` is only a problem when its embedded content isn't itself built
 from `Text`/`RichText` (an icon, a custom-painted chip) — plain text nested

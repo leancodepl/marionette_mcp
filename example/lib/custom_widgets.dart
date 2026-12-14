@@ -58,8 +58,8 @@ class DsSecondaryButton extends DsButton {
 
 /// A generic select. Tapping it moves to the next option.
 ///
-/// Its runtime type is `DsSelect<String>`, `DsSelect<int>`, … — a Type-based
-/// check (`type == DsSelect`) matches none of them, `is DsSelect` matches all.
+/// Its runtime type is `DsSelect<String>`, `DsSelect<int>`, …, and
+/// `is DsSelect` matches all of them.
 class DsSelect<T> extends StatelessWidget {
   const DsSelect({
     super.key,

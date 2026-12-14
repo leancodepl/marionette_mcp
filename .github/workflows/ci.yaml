@@ -277,11 +277,15 @@ jobs:
         run: flutter pub publish --force
         working-directory: packages/marionette_flutter
 
+      # The first upload of a new package to pub.dev is manual.
       - name: Publish marionette_cupertino to pub.dev
+        continue-on-error: true
         run: flutter pub publish --force
         working-directory: packages/marionette_cupertino
 
+      # The first upload of a new package to pub.dev is manual.
       - name: Publish marionette_material to pub.dev
+        continue-on-error: true
         run: flutter pub publish --force
         working-directory: packages/marionette_material
 

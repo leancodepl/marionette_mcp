@@ -986,34 +986,6 @@ void main() {
       expect(tiles, hasLength(1));
     });
 
-    testWidgets('is combined with the deprecated isInteractiveWidget with OR',
-        (tester) async {
-      final finder = ElementTreeFinder(
-        MarionetteConfiguration(
-          // ignore: deprecated_member_use_from_same_package
-          isInteractiveWidget: (type) => type == _DsTile,
-          isInteractiveElement: (element) => element.widget is _DsButton,
-        ),
-      );
-
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: [
-                _DsTile(enabled: true),
-                _DsPrimaryButton(),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      final types = _types(finder.findInteractiveElements());
-      expect(types, contains('_DsTile'));
-      expect(types, contains('_DsPrimaryButton'));
-    });
-
     testWidgets('does not replace the built-in interactive widgets',
         (tester) async {
       final finder = ElementTreeFinder(
@@ -1065,37 +1037,6 @@ void main() {
         _finder.findInteractiveElements().any((e) => e['text'] == 'inside'),
         isTrue,
       );
-    });
-
-    testWidgets('is combined with the deprecated shouldStopTraversal with OR',
-        (tester) async {
-      final finder = ElementTreeFinder(
-        MarionetteConfiguration(
-          // ignore: deprecated_member_use_from_same_package
-          shouldStopTraversal: (type) => type == _DsTile,
-          shouldStopTraversalAtElement: (element) => element.widget is _DsCard,
-        ),
-      );
-
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: [
-                _DsCard<int>(child: Text('in card')),
-                _DsTile(enabled: true, child: Text('in tile')),
-                Text('outside'),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      final texts =
-          finder.findInteractiveElements().map((e) => e['text']).toSet();
-      expect(texts, isNot(contains('in card')));
-      expect(texts, isNot(contains('in tile')));
-      expect(texts, contains('outside'));
     });
 
     group('an app widget that stops traversal', () {
