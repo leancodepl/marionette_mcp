@@ -58,13 +58,26 @@ class Session {
 
     final paths = <String>[];
     for (final screenshot in screenshots) {
-      final path = p.join(
-        screenshotsDir.path,
-        '${nextIndex.toString().padLeft(2, '0')}.png',
-      );
-      File(path).writeAsBytesSync(base64Decode(screenshot));
-      paths.add(path);
-      nextIndex++;
+      // Created exclusively, so a save running in parallel (CLI commands of
+      // one run share the session) that took this number moves this one on
+      // instead of overwriting it.
+      while (true) {
+        final file = File(
+          p.join(
+            screenshotsDir.path,
+            '${nextIndex.toString().padLeft(2, '0')}.png',
+          ),
+        );
+        nextIndex++;
+        try {
+          file.createSync(exclusive: true);
+        } on PathExistsException {
+          continue;
+        }
+        file.writeAsBytesSync(base64Decode(screenshot));
+        paths.add(file.path);
+        break;
+      }
     }
     return paths;
   }
