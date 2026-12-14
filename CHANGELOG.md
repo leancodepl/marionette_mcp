@@ -7,7 +7,7 @@
 - Keep in-flight tool steps in their original report across reconnects, and clear connection status when the app disconnects.
 - Reject invalid SSE ports in the standalone MCP executable instead of falling back to stdio, and report startup failures, including log-file setup, with a nonzero exit code.
 - Expose public server and app-connection entrypoints, with typed MCP tools separated from startup and configuration.
-- Fix `tap(text:)` not finding an `IconButton` or `FloatingActionButton` by its tooltip with `marionette_material`: `get_interactive_elements` reports the tooltip as `text`, also for `BackButton`, `CloseButton` and the drawer button of an `AppBar`. A button that shows text, such as an extended `FloatingActionButton`, keeps reporting it
+- Fix `tap(text:)` not finding an `IconButton` or `FloatingActionButton` by its tooltip with `marionette_material`: `get_interactive_elements` reports the tooltip as `text` when the button shows no text, also for `BackButton`, `CloseButton` and the drawer button of an `AppBar`. The tooltip takes the place of an `Icon`'s `semanticLabel`, which `tap(text:)` does not match. A button that shows text, such as an extended `FloatingActionButton` or a `Text` with a `semanticsLabel`, keeps reporting it
 
 # 1.0.0
 

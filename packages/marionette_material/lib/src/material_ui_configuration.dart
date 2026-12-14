@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -57,6 +56,8 @@ bool _stopsTraversal(Element element) {
 /// The tooltip of an `IconButton` or a `FloatingActionButton` that shows no
 /// text, as the fallback name a screen reader announces. A button that shows
 /// text, an extended `FloatingActionButton` included, is named by it instead.
+/// The tooltip also replaces an `Icon`'s `semanticLabel`, which `tap(text:)`
+/// cannot match.
 String? _extractTooltip(Element element) {
   final tooltip = switch (element.widget) {
     IconButton(:final tooltip) ||
@@ -67,29 +68,43 @@ String? _extractTooltip(Element element) {
   return tooltip;
 }
 
-/// Whether [element] shows text other than blanks where a screen reader reaches it,
-/// which leaves out an `Icon`'s glyph, `Offstage` and the hidden children of
-/// an `IndexedStack`.
+/// Whether a `Text` or `RichText` with more than blanks is below [element]
+/// where [RenderObject.visitChildrenForSemantics] reaches. That leaves out an
+/// `Icon`'s glyph, `Offstage` and the hidden children of an `IndexedStack`,
+/// and keeps a `Text` whose `semanticsLabel` excludes its paragraph.
 bool _showsText(Element element) {
   final root = element.renderObject;
   if (root == null) return false;
+  final reachable = <RenderObject>{root};
+  void collect(RenderObject child) {
+    if (reachable.add(child)) child.visitChildrenForSemantics(collect);
+  }
+
+  root.visitChildrenForSemantics(collect);
+
   var found = false;
-  void visit(RenderObject child) {
-    if (found) return;
-    if (child is RenderParagraph && _plainText(child).isNotEmpty) {
+  void visit(Element child) {
+    if (found || !reachable.contains(child.renderObject)) return;
+    if (_plainText(child.widget)?.isNotEmpty ?? false) {
       found = true;
       return;
     }
-    child.visitChildrenForSemantics(visit);
+    child.visitChildren(visit);
   }
 
-  root.visitChildrenForSemantics(visit);
+  element.visitChildren(visit);
   return found;
 }
 
-String _plainText(RenderParagraph paragraph) {
-  return paragraph.text
-      .toPlainText(includeSemanticsLabels: false, includePlaceholders: false)
+String? _plainText(Widget widget) {
+  final span = switch (widget) {
+    Text(:final data?) => TextSpan(text: data),
+    Text(:final textSpan?) => textSpan,
+    RichText(:final text) => text,
+    _ => null,
+  };
+  return span
+      ?.toPlainText(includeSemanticsLabels: false, includePlaceholders: false)
       .trim();
 }
 
