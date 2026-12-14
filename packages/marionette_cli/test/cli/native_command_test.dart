@@ -341,6 +341,9 @@ void main() {
       final app = await Process.start(Platform.resolvedExecutable, [
         '--enable-vm-service=0',
         '--disable-service-auth-codes',
+        // DDS would take over the printed URI after start-up and drop the
+        // commands already connected to it ("Service connection disposed").
+        '--no-dds',
         'test/cli/fixtures/fake_app.dart',
         if (!reports) '--no-reports',
       ]);
