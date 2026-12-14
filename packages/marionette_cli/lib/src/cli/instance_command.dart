@@ -12,10 +12,11 @@ import 'package:marionette_mcp/src/vm_service/vm_service_connector.dart';
 ///
 /// Handles resolving the instance name from the global `--instance` flag,
 /// looking up the URI from the registry, connecting, executing, and
-/// disconnecting. When the app enables session reports, also opens a fresh
-/// session directory, the same kind the MCP server uses, and logs one
-/// steps.md line per invocation — CLI parity with the MCP server's
-/// per-tool-call logging, since one CLI invocation runs exactly one command.
+/// disconnecting. When the app enables session reports, also logs one
+/// steps.md line per invocation into the run's session directory, the same
+/// kind the MCP server uses: the one opened under the same `--session`
+/// title, or, without a title, for the same registered instance. A command
+/// with `--uri` and no title gets a fresh directory.
 abstract class InstanceCommand extends Command<int> {
   InstanceRegistry get registry;
 
@@ -43,6 +44,7 @@ abstract class InstanceCommand extends Command<int> {
 
     late final String uri;
     late final String displayName;
+    String? instanceKey;
     final isStateless = directUri != null;
 
     if (directUri != null) {
@@ -59,6 +61,7 @@ abstract class InstanceCommand extends Command<int> {
       }
       uri = info.uri;
       displayName = instanceName;
+      instanceKey = cliInstanceKey(info);
     }
 
     final rawTimeout = globalResults?['timeout'] as String? ?? '5';
@@ -81,8 +84,9 @@ abstract class InstanceCommand extends Command<int> {
           );
 
       if (await _sessionReportsEnabled(connector)) {
-        session = createCliStepSession(
+        session = resumeCliStepSession(
           title: globalResults?['session'] as String?,
+          instanceKey: instanceKey,
           baseDirOverride: globalResults?['session-dir'] as String?,
         );
       }
@@ -97,18 +101,18 @@ abstract class InstanceCommand extends Command<int> {
           : 'The app may have stopped. '
               'Try "marionette doctor" or "marionette unregister $displayName".';
       stderr.writeln('Could not connect to "$displayName" at $uri: $e\n$hint');
-      _logStep(session, outcome: describeStepError(e.toString()));
+      _logStep(session, outcome: _describeError(e.toString()));
       return 1;
     } on TimeoutException catch (e) {
       stderr.writeln(e.message);
-      _logStep(session, outcome: describeStepError(e.message ?? 'timed out'));
+      _logStep(session, outcome: _describeError(e.message ?? 'timed out'));
       return 1;
     } on UsageException catch (e) {
-      _logStep(session, outcome: describeStepError(e.toString()));
+      _logStep(session, outcome: _describeError(e.toString()));
       rethrow;
     } catch (e) {
       stderr.writeln('Error: $e');
-      _logStep(session, outcome: describeStepError(e.toString()));
+      _logStep(session, outcome: _describeError(e.toString()));
       return 1;
     } finally {
       await connector.disconnect();
@@ -135,11 +139,16 @@ abstract class InstanceCommand extends Command<int> {
   /// connection failed before the app's configuration could be read.
   void _logStep(Session? session, {required String outcome}) {
     if (session == null) return;
-    final args = <String, dynamic>{
-      for (final option in argResults?.options ?? const <String>[])
-        if (argResults!.wasParsed(option)) option: argResults![option],
-    };
-    final selector = describeStepSelector(name, args);
+    final selector = describeStepSelector(name, _parsedOptions);
     appendStepLine(session, formatStepLine(name, selector, outcome));
   }
+
+  /// The error outcome for [text], without the text this command typed.
+  String _describeError(String text) =>
+      describeStepError(text, typedText: typedTextOf(name, _parsedOptions));
+
+  Map<String, dynamic> get _parsedOptions => {
+        for (final option in argResults?.options ?? const <String>[])
+          if (argResults!.wasParsed(option)) option: argResults![option],
+      };
 }

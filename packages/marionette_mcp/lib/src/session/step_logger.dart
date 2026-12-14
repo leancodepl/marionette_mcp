@@ -14,6 +14,12 @@ final _sensitiveSelectorPattern = RegExp(
   caseSensitive: false,
 );
 
+/// What `disconnect` and `native_disconnect` tell the agent after the
+/// session path: the agent writes report.md, so only it can keep the typed
+/// values steps.md redacts out of the report.
+const reportNudge =
+    'Write report.md now. Never quote typed text (passwords, test data) in it.';
+
 const _maxOutcomeLength = 200;
 
 /// A longer budget for an error outcome that carries a summarized stack
@@ -91,11 +97,17 @@ const _shortConfirmationTools = {
 };
 
 /// Tools whose success message is one status line followed by session
-/// bookkeeping aimed at the agent — `connect`'s "Opened session: <path>",
-/// `disconnect`'s "Session: <path>" and its report nudge. That tail is
+/// bookkeeping aimed at the agent — `connect`'s and `native_connect`'s
+/// "Opened session: <path>", `disconnect`'s and `native_disconnect`'s
+/// "Session: <path>" and its report nudge. That tail is
 /// redundant inside the very session it points at (and, being an absolute
 /// path, mostly lost to truncation), so only the first line is logged.
-const _firstLineOnlyTools = {'connect', 'disconnect'};
+const _firstLineOnlyTools = {
+  'connect',
+  'disconnect',
+  'native_connect',
+  'native_disconnect',
+};
 
 /// Appends one line per tool call to the active session's steps.md: tool,
 /// selector, outcome. No payloads. No-ops when there is no active session
@@ -111,6 +123,12 @@ class StepLogger {
   /// to a session whose report may already be written.
   Session? session;
 
+  /// Set while [session] is one `native_connect` opened and no Flutter
+  /// `connect` has joined: the slug of its title, null when untitled. A
+  /// Flutter `connect` with the same title joins it; `native_disconnect`
+  /// ends it.
+  ({String? slug})? nativeSession;
+
   void logStep(
     String toolName,
     Map<String, dynamic> args,
@@ -120,7 +138,12 @@ class StepLogger {
     if (activeSession == null) return;
 
     final selector = describeStepSelector(toolName, args);
-    final outcome = describeStepOutcome(toolName, result, activeSession);
+    final outcome = describeStepOutcome(
+      toolName,
+      result,
+      activeSession,
+      typedText: typedTextOf(toolName, args),
+    );
     final line = formatStepLine(toolName, selector, outcome);
 
     // steps.md is best-effort bookkeeping, not the tool call itself — a
@@ -137,21 +160,35 @@ class StepLogger {
   }
 }
 
+/// The text [toolName] typed: `enter_text`'s `input` or
+/// `native_enter_text`'s `text`, also under their CLI command names. Null
+/// for every other tool.
+String? typedTextOf(String toolName, Map<String, dynamic> args) =>
+    switch (toolName.replaceAll('-', '_')) {
+      'enter_text' => args['input'],
+      'native_enter_text' => args['text'],
+      _ => null,
+    } as String?;
+
 /// The outcome part of a step line for [result] of [toolName]. Shared
 /// between [StepLogger] (MCP tool calls) and the CLI's native commands,
 /// whose names (`native-tap`) are the tool names in kebab case.
+///
+/// [typedText] (see [typedTextOf]) is replaced by `[redacted]` wherever the
+/// result quotes it.
 String describeStepOutcome(
   String toolName,
   CallToolResult result,
-  Session session,
-) {
+  Session session, {
+  String? typedText,
+}) {
   if (result.isError) {
-    return describeStepError(_firstNonEmptyText(result));
+    return describeStepError(_firstNonEmptyText(result), typedText: typedText);
   }
 
   final tool = toolName.replaceAll('-', '_');
   if (_shortConfirmationTools.contains(tool)) {
-    var text = _firstNonEmptyText(result);
+    var text = _redactTypedText(_firstNonEmptyText(result), typedText);
     if (_firstLineOnlyTools.contains(tool)) {
       text = text.split('\n').first;
     }
@@ -161,6 +198,26 @@ String describeStepOutcome(
 
   final imageCount = result.content.whereType<ImageContent>().length;
   return imageCount > 0 ? '$imageCount screenshot(s) captured' : 'ok';
+}
+
+/// [text] with every occurrence of [typedText] replaced, before any
+/// truncation could cut a quoted value in half. Also replaces the value as
+/// a JSON string body, escaped once or twice, which is how an error passed
+/// on as JSON (the VM service extension error shape, see
+/// [describeStepError]) quotes a value with a quote, backslash or line
+/// break.
+String _redactTypedText(String text, String? typedText) {
+  if (typedText == null || typedText.isEmpty) return text;
+  final escaped = _jsonStringBody(typedText);
+  for (final form in {_jsonStringBody(escaped), escaped, typedText}) {
+    text = text.replaceAll(form, '[redacted]');
+  }
+  return text;
+}
+
+String _jsonStringBody(String value) {
+  final encoded = jsonEncode(value);
+  return encoded.substring(1, encoded.length - 1);
 }
 
 String _firstNonEmptyText(CallToolResult result) => result.content
@@ -181,7 +238,11 @@ String _firstNonEmptyText(CallToolResult result) => result.content
 /// message entirely on a long selector. A deliberate, expected error (e.g.
 /// "no log collector configured") isn't JSON-wrapped and falls back to the
 /// plain, redacted, truncated message.
-String describeStepError(String text) {
+///
+/// [typedText] (see [typedTextOf]) is replaced by `[redacted]` wherever
+/// [text] quotes it.
+String describeStepError(String text, {String? typedText}) {
+  text = _redactTypedText(text, typedText);
   if (text.isEmpty) return 'error: failed';
 
   final exceptionData = _tryParseExceptionJson(text);

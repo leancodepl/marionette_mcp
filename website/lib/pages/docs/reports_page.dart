@@ -192,9 +192,12 @@ class ReportsPage extends StatelessComponent {
               ),
               li(
                 rich(
-                  'Typed text is logged as its length, `input_len=12`. For a '
+                  'Typed text is logged as its length, `input_len=12`, and '
+                  'replaced by `[redacted]` where an error quotes it. For a '
                   'field whose key looks like a password, PIN, token, secret '
-                  'or CVV, even the length is withheld.',
+                  'or CVV, even the length is withheld. `report.md` is '
+                  'written by the agent, so keeping typed values out of it '
+                  'is up to the agent; `disconnect` reminds it.',
                 ),
               ),
               li(
@@ -363,8 +366,12 @@ class ReportsPage extends StatelessComponent {
             p(
               rich(
                 'The CLI writes the same records. Each command is its own '
-                'process, so each one gets its own folder; `--session` only '
-                'names it.',
+                'process, so a run is joined by its title: commands with the '
+                'same `--session`, Flutter and `native-*` alike, share one '
+                'folder until it has a `report.md`. Without a title, '
+                'commands for one registered `--instance` share a folder '
+                'until the instance is registered again, and each `--uri` '
+                'command gets its own.',
               ),
             ),
           ],

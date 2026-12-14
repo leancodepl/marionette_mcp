@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:logging/logging.dart' as logging;
 import 'package:marionette_mcp/src/formatting.dart';
+import 'package:marionette_mcp/src/session/session.dart';
 import 'package:marionette_mcp/src/session/session_manager.dart';
 import 'package:marionette_mcp/src/session/step_logger.dart';
 import 'package:marionette_mcp/src/version.g.dart' as v;
@@ -161,16 +162,32 @@ final class VmServiceContext {
           // was active before, regardless of whether this attempt itself
           // succeeds — otherwise a call that slips in while this attempt is
           // still in flight (or after it fails) would append to a session
-          // that's no longer the one actually in use.
-          _stepLogger.session = null;
+          // that's no longer the one actually in use. The exception is a
+          // session native_connect opened under the same title: it stays
+          // the run's session, and a successful connect joins it.
+          final nativeSession = _stepLogger.nativeSession;
+          final joinable = nativeSession != null &&
+                  nativeSession.slug ==
+                      slugifySessionTitle(args['session_title'] as String?)
+              ? _stepLogger.session
+              : null;
+          if (joinable == null) {
+            _stepLogger
+              ..session = null
+              ..nativeSession = null;
+          }
           _requiredUiLibraries = null;
 
           final call = ++_connectCalls;
           bool isCurrent() => call == _connectCalls;
           CallToolResult result;
           try {
-            result = await _connect(args, requiredUiLibraries, isCurrent)
-                .timeout(_connectTimeout);
+            result = await _connect(
+              args,
+              requiredUiLibraries,
+              isCurrent,
+              joinable,
+            ).timeout(_connectTimeout);
           } on TimeoutException {
             _logger.severe('Timed out connecting to app at $uri');
             if (isCurrent()) {
@@ -215,7 +232,7 @@ final class VmServiceContext {
             final session = _stepLogger.session;
             final nudge = session == null
                 ? ''
-                : '\nSession: ${session.directory.path}\nWrite report.md now.';
+                : '\nSession: ${session.directory.path}\n$reportNudge';
             final result = CallToolResult(
               content: [
                 TextContent(
@@ -231,7 +248,9 @@ final class VmServiceContext {
             // reconnect — would otherwise silently append to a session
             // whose report may already be written.
             _stepLogger.logStep('disconnect', args, result);
-            _stepLogger.session = null;
+            _stepLogger
+              ..session = null
+              ..nativeSession = null;
             return result;
           } catch (err) {
             _logger.severe('Error during disconnect', err);
@@ -253,10 +272,15 @@ final class VmServiceContext {
   /// Runs under the tool's deadline, and keeps running in the background
   /// when it fires, so it changes the connection, the tools and the session
   /// only while [isCurrent] says this call wasn't timed out or replaced.
+  ///
+  /// [joinable] is the session native_connect opened under the same title:
+  /// with session reports on, the Flutter steps log into it instead of a
+  /// fresh one; with them off, it stays the native lane's session.
   Future<CallToolResult> _connect(
     Map<String, dynamic> args,
     Set<UiSupportLibrary>? requiredUiLibraries,
     bool Function() isCurrent,
+    Session? joinable,
   ) async {
     final uri = args['uri'] as String;
     try {
@@ -327,8 +351,23 @@ final class VmServiceContext {
       _requiredUiLibraries = requiredUiLibraries;
       final connected = 'Successfully connected to app at $uri\n$uiSupport';
       if (!sessionReportsEnabled) {
-        _stepLogger.session = null;
+        if (joinable == null) _stepLogger.session = null;
         return CallToolResult(content: [TextContent(text: connected)]);
+      }
+
+      if (joinable != null) {
+        _stepLogger
+          ..session = joinable
+          ..nativeSession = null;
+        return CallToolResult(
+          content: [
+            TextContent(
+              text: '$connected\n'
+                  'Opened session: ${joinable.directory.path} '
+                  '(the one native_connect opened)',
+            ),
+          ],
+        );
       }
 
       try {

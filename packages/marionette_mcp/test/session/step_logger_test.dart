@@ -564,6 +564,71 @@ void main() {
       expect(content, isNot(contains('AbCdEf123')));
     });
 
+    test('never logs the typed text, even when an error quotes it', () {
+      // The app or the device-side server may quote the value in an error.
+      const canary = 'CANARY-7f3a-not-a-real-secret';
+      final session = openSession();
+      final logger = StepLogger()..session = session;
+
+      for (final (tool, args) in [
+        ('enter_text', {'key': 'email', 'input': canary}),
+        ('native_enter_text', {'label': 'Email', 'text': canary}),
+      ]) {
+        logger.logStep(
+          tool,
+          args,
+          const CallToolResult(
+            isError: true,
+            content: [TextContent(text: 'Could not type "$canary"')],
+          ),
+        );
+      }
+
+      final content = session.stepsFile.readAsStringSync();
+      expect(content, isNot(contains(canary)));
+      expect(content, contains('error: Could not type "[redacted]"'));
+    });
+
+    group('never logs typed text an error quotes JSON-escaped', () {
+      // Fictitious values with a quote, a backslash and a line break, which
+      // JSON escapes, so the raw value does not occur in the error text.
+      const typed = r'CANARY "q" C:\path' '\nline2';
+      final escaped = jsonEncode(typed);
+      final inner = escaped.substring(1, escaped.length - 1);
+      final doubleEscaped = jsonEncode(inner);
+
+      for (final (name, error) in [
+        ('raw', 'Could not type $typed'),
+        ('JSON-escaped', 'Could not type $escaped'),
+        ('escaped twice', 'Could not type $doubleEscaped'),
+        (
+          'the VM service extension error shape',
+          'Extension marionette.enterText failed\nError: '
+              '${jsonEncode({
+                'exception': 'Could not type "$typed"',
+                'stack': '#0      main (package:app/main.dart:1:1)',
+              })}',
+        ),
+      ]) {
+        test(name, () {
+          for (final (tool, args) in [
+            ('enter_text', {'key': 'note', 'input': typed}),
+            ('native-enter-text', {'label': 'Note', 'text': typed}),
+          ]) {
+            final outcome = describeStepError(
+              error,
+              typedText: typedTextOf(tool, args),
+            );
+
+            expect(outcome, contains('[redacted]'));
+            for (final leak in ['CANARY', 'C:', 'line2']) {
+              expect(outcome, isNot(contains(leak)));
+            }
+          }
+        });
+      }
+    });
+
     test('does not persist a data-listing tool\'s payload on success', () {
       // Regression test: get_interactive_elements, get_logs, and
       // call_custom_extension can return arbitrary application data —

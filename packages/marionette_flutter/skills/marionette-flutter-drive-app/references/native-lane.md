@@ -70,10 +70,12 @@ closes, `native_wait_for` the next screen before you trust the Flutter list.
 
 ## Reports and the CLI
 
-Native calls go to the same `steps.md` once `connect` has opened a session, so
-`Tested:` covers both lanes; `native_take_screenshot(inline: false)` saves into
-`screenshots/`. A CLI `native-*` command logs its step only with `--session`,
-`--session-dir` or `MARIONETTE_SESSION_DIR`. `native-connect`
+Native calls go to the session `connect` opened, so `Tested:` covers both
+lanes; `native_connect` with `session_title` opens one first (`connect` with the
+same title joins it; `native_disconnect` ends a native-only run). A CLI
+`native-*` command with `-i <instance>` logs into that instance's run when the
+app enables reports; without `-i` it logs only with `--session`, `--session-dir`
+or `MARIONETTE_SESSION_DIR`, by the same title rule. `native-connect`
 (`--platform android|ios`) starts the device-side server detached; later
 commands (`native-tap --text Allow`) reuse it, `native-disconnect` stops it.
 `--native-device <name>` (before the command) names a connection to drive

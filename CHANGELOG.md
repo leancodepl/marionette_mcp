@@ -1,3 +1,9 @@
+# Unreleased
+
+- Fix the CLI splitting one run into one session report per command. Commands with the same `--session` title, Flutter and `native-*` alike, log into one session directory again, until it has a `report.md` or a logged `disconnect`; without a title, commands for one registered `--instance` share a directory until it is registered again, a `native-*` command with `-i <instance>` logs into it when the app enables session reports, whichever lane runs first, and `native-*` commands without either share one per `native-connect`. `--uri` commands without a title and the MCP `connect` still open a fresh directory each
+- Add `session_title` and `session_dir` to `native_connect`: with no session open, it opens one for the native steps, a `connect` with the same `session_title` joins it, and `native_disconnect` ends it unless `connect` joined it
+- Fix `steps.md` keeping the typed text of `enter_text` and `native_enter_text` when an error from the app or the device quoted it: it is replaced by `[redacted]`. `disconnect` and `native_disconnect` now remind the agent to keep typed values out of `report.md`
+
 # 1.0.0
 
 - **Breaking:** Remove the `MarionetteConfiguration` API deprecated in 0.7.0. Replace `isInteractiveWidget` with `isInteractiveElement`, `shouldStopTraversal` with `shouldStopTraversalAtElement`, `isInteractiveWidgetType` with `isElementInteractive` and `shouldStopAtType` with `shouldStopAtElement`. The `Element` callbacks match generic widgets and subclasses, which a `Type` compared with `==` misses
