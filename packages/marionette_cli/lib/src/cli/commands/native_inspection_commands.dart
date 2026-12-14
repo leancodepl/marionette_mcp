@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:marionette_cli/src/cli/native_command.dart';
 import 'package:marionette_mcp/src/native_service/native_service_context.dart';
-import 'package:marionette_mcp/src/native_service/tools/inspection_tools.dart';
-import 'package:marionette_mcp/src/native_service/tools/screenshot_tools.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/inspection_tools.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/screenshot_tools.dart';
 import 'package:marionette_mcp/src/session/session.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 

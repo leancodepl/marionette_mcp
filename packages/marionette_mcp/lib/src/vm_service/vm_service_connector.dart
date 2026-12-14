@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:logging/logging.dart' as logging;
 import 'package:marionette_mcp/src/vm_service/ui_support_library.dart';
 import 'package:marionette_mcp/src/vm_service/ui_support_report.dart';
 import 'package:vm_service/utils.dart';
 import 'package:vm_service/vm_service.dart';
-import 'package:vm_service/vm_service_io.dart';
 
 /// Exception thrown when an operation is attempted without an active connection.
 class NotConnectedException implements Exception {
@@ -181,14 +181,10 @@ class VmServiceConnector {
   final logging.Logger _logger;
   VmService? _service;
   String? _isolateId;
-  StreamSubscription<Event>? _serviceEventSubscription;
+  _VmServiceConnection? _connection;
 
-  var _registeredServices = <String, String?>{};
+  final Map<String, String?> _registeredServices = {};
   final Map<String, List<Completer<String?>>> _pendingServiceRequests = {};
-
-  /// Bumped by every [connect] and [disconnect], so an attempt still in
-  /// flight can tell it must not publish its connection.
-  var _connectAttempts = 0;
 
   /// The app's `marionette.getConfiguration` reply and UI support evidence,
   /// read once per isolate; [_forgetAppState] drops them when the isolate or
@@ -221,51 +217,86 @@ class VmServiceConnector {
     String uri, {
     Duration timeout = defaultConnectTimeout,
   }) async {
-    if (isConnected) {
+    final previous = _connection;
+    final connection = _VmServiceConnection();
+    // Claim ownership before the first await. A newer connect or disconnect
+    // supersedes this attempt, including while its HTTP upgrade is pending.
+    _connection = connection;
+    _retirePublishedState();
+    if (previous != null) {
       _logger.warning('Already connected, disconnecting first');
-      unawaited(disconnect());
+      unawaited(_close(previous));
     }
-    final attempt = ++_connectAttempts;
 
     _logger.info('Connecting to VM service at $uri');
 
-    // The attempt keeps its connection to itself until it succeeds: one that
-    // times out keeps running in the background, and a newer connect may
-    // start meanwhile, so it must neither publish nor leak its connection.
-    var abandoned = false;
-    VmService? service;
-    StreamSubscription<Event>? subscription;
-
     Future<void> handshake() async {
-      final connected = await vmServiceConnectUri(vmServiceWebSocketUri(uri));
-      if (abandoned) {
-        await connected.dispose();
-        throw StateError('Abandoned connection to $uri');
+      // Yield once, so a connect or disconnect made in the same turn
+      // supersedes this attempt before it opens a socket.
+      await Future<void>.value();
+      _ensureCurrentConnection(connection);
+      final wsUri = vmServiceWebSocketUri(uri);
+      final socket = await WebSocket.connect(
+        wsUri,
+        customClient: connection.client,
+      );
+      if (!identical(_connection, connection)) {
+        await socket.close();
+        throw StateError('VM service connection attempt was superseded.');
       }
-      service = connected;
-      final registeredServices = <String, String?>{};
-      subscription = connected.onServiceEvent
-          .listen((event) => _onServiceEvent(event, registeredServices));
+      // Keep the socket reader independent from VmService's input stream,
+      // as vm_service_io does. VmService.dispose cancels its input before
+      // closing the socket; canceling the socket reader at that point would
+      // prevent the peer's close frame from canceling its keep-alive timer.
+      socket.pingInterval = const Duration(seconds: 15);
+      final input = StreamController<dynamic>();
+      final streamClosed = Completer<void>();
+      void closeInput() {
+        if (connection.closed) return;
+        connection.closed = true;
+        // Retain the resource owner for deterministic disconnect/reconnect
+        // cleanup, but retire state only if this is still its connection.
+        if (identical(_connection, connection)) _retirePublishedState();
+        if (!streamClosed.isCompleted) streamClosed.complete();
+      }
+
+      socket.listen(
+        input.add,
+        onDone: closeInput,
+        onError: (Object error, StackTrace stackTrace) {
+          _logger.warning('VM service WebSocket error', error, stackTrace);
+          // VmService turns stream closure into disposal and rejects pending
+          // RPCs. Its input listener has no onError handler for raw IO errors.
+          closeInput();
+        },
+      );
+      final service = VmService(
+        input.stream,
+        socket.add,
+        disposeHandler: socket.close,
+        streamClosed: streamClosed.future,
+        wsUri: wsUri,
+      );
+      connection.service = service;
+      connection.subscription = service.onServiceEvent.listen((event) {
+        if (!identical(_connection, connection) || connection.closed) return;
+        _onServiceEvent(event);
+      });
       try {
-        await connected
+        await service
             .streamListen(EventStreams.kService)
             .timeout(const Duration(milliseconds: 500));
       } catch (e) {
         _logger.info('streamListen(EventStreams.kService) skipped: $e');
       }
+      _ensureCurrentConnection(connection);
 
-      final isolateId = await _findIsolateWithMarionetteExtensions(connected);
-      if (abandoned) {
-        throw StateError('Abandoned connection to $uri');
-      }
-      if (attempt != _connectAttempts) {
-        throw StateError(
-          'Stopped connecting to $uri: a newer connect or disconnect started',
-        );
-      }
-      _service = connected;
-      _serviceEventSubscription = subscription;
-      _registeredServices = registeredServices;
+      final isolateId = await _findIsolateWithMarionetteExtensions(
+        service,
+        connection,
+      );
+      _ensureCurrentConnection(connection);
+      _service = service;
       _isolateId = isolateId;
       _forgetAppState();
     }
@@ -273,86 +304,103 @@ class VmServiceConnector {
     try {
       await handshake().timeout(
         timeout,
-        onTimeout: () {
-          abandoned = true;
-          throw TimeoutException(
-            'Timed out connecting to the VM service at $uri after '
-            '${timeout.inSeconds}s. Make sure the app is still running '
-            'and its device is awake.',
-            timeout,
-          );
-        },
+        onTimeout: () => throw TimeoutException(
+          'Timed out connecting to the VM service at $uri after '
+          '${timeout.inSeconds}s. Make sure the app is still running '
+          'and its device is awake.',
+          timeout,
+        ),
       );
       _logger.info('Connected to isolate: $_isolateId');
     } catch (err) {
       _logger.severe('Failed to connect to VM service', err);
-      abandoned = true;
-      unawaited(_close(service, subscription));
-      rethrow;
+      // A superseded attempt may fail after its replacement has connected.
+      // It must only release its own resources, never the new connection.
+      unawaited(_close(connection));
+      if (identical(_connection, connection)) {
+        _connection = null;
+        _retirePublishedState();
+        rethrow;
+      }
+      if (err is TimeoutException) rethrow;
+      // Its own failure, such as the RPC error of the socket the newer
+      // attempt closed, is a consequence of being superseded.
+      throw StateError(
+        'Stopped connecting to $uri: a newer connect or disconnect started',
+      );
     }
   }
 
-  void _onServiceEvent(Event event, Map<String, String?> registeredServices) {
+  void _onServiceEvent(Event event) {
     switch (event.kind) {
       case EventKind.kServiceRegistered:
         final serviceName = event.service!;
-        registeredServices[serviceName] = event.method;
+        _registeredServices[serviceName] = event.method;
         _logger.info('Service registered: $serviceName -> ${event.method}');
-        // Pending requests belong to the published connection only.
-        if (identical(registeredServices, _registeredServices) &&
-            _pendingServiceRequests.containsKey(serviceName)) {
+        if (_pendingServiceRequests.containsKey(serviceName)) {
           for (final completer in _pendingServiceRequests[serviceName]!) {
             completer.complete(event.method);
           }
           _pendingServiceRequests.remove(serviceName);
         }
       case EventKind.kServiceUnregistered:
-        registeredServices.remove(event.service!);
+        _registeredServices.remove(event.service!);
         _logger.info('Service unregistered: ${event.service}');
       default:
         _logger.info('Service event: $event');
     }
   }
 
-  /// Disconnects from the current VM service.
+  /// Disconnects from the current VM service and cancels any pending connect.
   ///
   /// Doesn't wait more than a few seconds for an unresponsive VM service to
   /// close its connection, so a hung app can't block the caller.
   Future<void> disconnect() async {
-    _connectAttempts++;
-    final service = _service;
-    if (service != null) {
+    final connection = _connection;
+    // Retire ownership synchronously, before disposing asynchronous resources.
+    _connection = null;
+    _retirePublishedState();
+    if (connection != null) {
       _logger.info('Disconnecting from VM service');
-      final subscription = _serviceEventSubscription;
-      _service = null;
-      _isolateId = null;
-      _forgetAppState();
-      _serviceEventSubscription = null;
-      _registeredServices = {};
-      _pendingServiceRequests.clear();
-      await _close(service, subscription);
+      await _close(connection);
       _logger.fine('Disconnected');
     }
   }
 
-  Future<void> _close(
-    VmService? service,
-    StreamSubscription<Event>? subscription,
-  ) async {
+  /// Closes [connection], waiting at most [_disposeTimeout]; never throws.
+  Future<void> _close(_VmServiceConnection connection) async {
     try {
-      await Future.wait([
-        if (subscription != null) subscription.cancel(),
-        if (service != null) service.dispose(),
-      ]).timeout(_disposeTimeout);
+      await connection.dispose().timeout(_disposeTimeout);
     } on TimeoutException {
       _logger.warning(
         'VM service did not close within ${_disposeTimeout.inSeconds}s; '
         'dropping the connection',
       );
     } catch (err) {
-      // [connect] doesn't await this, so an error here would go unhandled.
+      // Callers may not await this, so an error here would go unhandled.
       _logger.warning('Failed to close the VM service connection', err);
     }
+  }
+
+  void _ensureCurrentConnection(_VmServiceConnection connection) {
+    if (!identical(_connection, connection) || connection.closed) {
+      throw StateError('VM service connection was disconnected or superseded.');
+    }
+  }
+
+  /// Drops the published service, isolate, registrations and app state, and
+  /// releases registration waiters.
+  void _retirePublishedState() {
+    _service = null;
+    _isolateId = null;
+    _forgetAppState();
+    _registeredServices.clear();
+    for (final requests in _pendingServiceRequests.values) {
+      for (final completer in requests) {
+        completer.complete(null);
+      }
+    }
+    _pendingServiceRequests.clear();
   }
 
   /// Returns a future that completes with the registered method name for the
@@ -784,18 +832,22 @@ class VmServiceConnector {
   Future<bool> hotReload() async {
     _ensureConnected();
 
+    final connection = _connection!;
+    final service = _service!;
+    final isolateId = _isolateId!;
     _logger.info('Performing hot reload');
 
     try {
       final method = await waitForServiceRegistration('reloadSources');
+      _ensureCurrentConnection(connection);
       if (method == null) {
-        final report = await _service!.reloadSources(_isolateId!);
+        final report = await service.reloadSources(isolateId);
         _logger.fine('Hot reload completed: success=${report.success}');
         return report.success ?? false;
       } else {
-        final result = await _service!.callMethod(
+        final result = await service.callMethod(
           method,
-          isolateId: _isolateId!,
+          isolateId: isolateId,
         );
         _logger.fine('Hot reload completed: result=${result.json}');
         return result.json?['type'] == 'Success';
@@ -823,10 +875,14 @@ class VmServiceConnector {
   Future<bool> hotRestart() async {
     _ensureConnected();
 
+    final connection = _connection!;
+    final service = _service!;
+    final isolateId = _isolateId!;
     _logger.info('Performing hot restart');
 
     try {
       final method = await waitForServiceRegistration('hotRestart');
+      _ensureCurrentConnection(connection);
       if (method == null) {
         _logger.warning(
           'hotRestart service not registered; app must be run via flutter run',
@@ -834,18 +890,22 @@ class VmServiceConnector {
         return false;
       }
 
-      final result = await _service!.callMethod(method, isolateId: _isolateId!);
+      final result = await service.callMethod(method, isolateId: isolateId);
+      _ensureCurrentConnection(connection);
       _logger.fine('Hot restart completed: result=${result.json}');
       final success = result.json?['type'] == 'Success';
 
       if (success) {
         // The previous isolate was torn down and replaced. Re-resolve the new
         // isolate, retrying while it boots and re-registers its extensions.
-        _isolateId = await _findIsolateWithMarionetteExtensions(
-          _service!,
+        final replacementIsolateId = await _findIsolateWithMarionetteExtensions(
+          service,
+          connection,
           attempts: 10,
           delay: const Duration(milliseconds: 500),
         );
+        _ensureCurrentConnection(connection);
+        _isolateId = replacementIsolateId;
         _forgetAppState();
         _logger.info('Reconnected to isolate after hot restart: $_isolateId');
       }
@@ -931,7 +991,8 @@ class VmServiceConnector {
   ///
   /// Throws an exception if no suitable isolate is found within the retries.
   Future<String> _findIsolateWithMarionetteExtensions(
-    VmService service, {
+    VmService service,
+    _VmServiceConnection connection, {
     int attempts = 1,
     Duration delay = const Duration(milliseconds: 500),
   }) async {
@@ -940,7 +1001,9 @@ class VmServiceConnector {
         await Future<void>.delayed(delay);
       }
 
+      _ensureCurrentConnection(connection);
       final vm = await service.getVM();
+      _ensureCurrentConnection(connection);
       if (vm.isolates == null || vm.isolates!.isEmpty) {
         continue;
       }
@@ -953,6 +1016,7 @@ class VmServiceConnector {
 
         try {
           final isolate = await service.getIsolate(isolateRef.id!);
+          _ensureCurrentConnection(connection);
           final hasExtension = isolate.extensionRPCs?.any(
                 (ext) => ext == 'ext.flutter.marionette.getLogs',
               ) ??
@@ -962,6 +1026,7 @@ class VmServiceConnector {
             return isolateRef.id!;
           }
         } catch (err) {
+          _ensureCurrentConnection(connection);
           _logger.warning(
             'Failed to check extensions for isolate ${isolateRef.id}',
             err,
@@ -975,5 +1040,25 @@ class VmServiceConnector {
       'No isolate found with ext.flutter.marionette.getLogs extension. '
       'Make sure the Flutter app has marionette_flutter initialized.',
     );
+  }
+}
+
+/// Resources owned by one connection attempt, including its pending upgrade.
+class _VmServiceConnection {
+  final HttpClient client = HttpClient();
+  VmService? service;
+  StreamSubscription<Event>? subscription;
+  bool closed = false;
+  Future<void>? _disposeFuture;
+
+  Future<void> dispose() {
+    // Force-close the HTTP request even if no WebSocket/VmService exists yet.
+    client.close(force: true);
+    return _disposeFuture ??= _dispose();
+  }
+
+  Future<void> _dispose() async {
+    await subscription?.cancel();
+    await service?.dispose();
   }
 }

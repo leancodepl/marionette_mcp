@@ -35,6 +35,12 @@ Before each control or QA session, also when the binding is already there,
 run *Check the source first* and *Verify* in `marionette-flutter-setup`, and
 pass the result to `connect` as `required_ui_libraries`.
 
+For Flutter 3.27 apps using `flutter_test`, install the bridge globally:
+the test SDK's `meta` pin conflicts with `mcp_dart` 2.4.3 in the same dependency
+graph. Repository examples resolve a combined graph and should use the Flutter
+version pinned in `.fvmrc`. The binding still supports Flutter 3.27 when the
+bridge runs separately.
+
 ## When to use this
 
 Whenever the fastest way to know whether something works is to run the app and
@@ -122,6 +128,12 @@ dropped connection) is abandoned; don't pick it up or reuse its title. See
 | Session           | `connect`, `disconnect`                                                                                      | `connect` must be called before any other tool; a second `connect` implicitly disconnects the first. `connect` also opens a fresh session directory (`session_title`) that owns the step log and screenshots — see *Reporting what you found*.                                                                                                                                                                                                                                                                                                                                                                                             |
 | Native lane       | `native_connect`, `native_disconnect`, `native_get_elements`, `native_wait_for`, `native_tap`, `native_enter_text`, `native_scroll`, `native_swipe`, `native_press_key`, `native_hide_keyboard`, `native_take_screenshot`, `native_notifications` | System UI outside the Flutter tree. Needs its own `native_connect` — see *System UI outside Flutter*, below. |
 | Video (CLI only)  | `record-video`                                                                                               | Records a WebM video of the session (`-o/--output`, `-d/--duration`, `--width`/`--height`; needs `ffmpeg` on `PATH`). No MCP equivalent — use `take_screenshots` there instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+MCP tools advertise output schemas. When your client exposes
+`structuredContent`, read the returned `elements`, `logs`, screenshot `paths`,
+or action `message` directly instead of parsing the display text. Custom
+extension results are under `response`; inline screenshot images remain in
+`content`. Check `isError` first: error results can omit structured data.
 
 ## Good practices
 

@@ -1,5 +1,5 @@
 import 'package:marionette_mcp/src/native_service/native_selector.dart';
-import 'package:marionette_mcp/src/native_service/tools/arg_validation.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 /// JSON schema properties of a [NativeSelector] for a tool's input.

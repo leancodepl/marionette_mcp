@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 import 'package:marionette_cli/src/cli/native_command.dart';
-import 'package:marionette_mcp/src/native_service/tools/gesture_tools.dart';
-import 'package:marionette_mcp/src/native_service/tools/inspection_tools.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/gesture_tools.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/inspection_tools.dart';
 import 'package:marionette_mcp/src/session/session_manager.dart';
 
 class HelpAiCommand extends Command<int> {
