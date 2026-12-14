@@ -46,8 +46,9 @@ URI connections for fully stateless operation.
 No registration, no cleanup. Each command opens a fresh WebSocket connection,
 executes, and disconnects. If the app enables session reports
 (MarionetteConfiguration(enableSessionReports: true)), every invocation also
-gets its own fresh session directory, appending one line to its steps.md (see
---session below).
+appends one line to the run's steps.md: commands with the same --session title
+share one directory, and without a title so do commands for one registered
+--instance, until that instance is registered again (see --session below).
 
 ### UI libraries
 
@@ -83,13 +84,17 @@ Marionette configuration.
       --session <title>    Session title for this command's directory
                            (.marionette/sessions/<title>-<timestamp>/).
                            Keep it under ~60 characters — longer is
-                           truncated. Every invocation gets its own fresh
-                           directory.
+                           truncated. Commands with the same title,
+                           Flutter and native-* alike, share the
+                           directory until it has a report.md; without
+                           it, -i commands share one per registration
+                           and --uri commands get one each.
       --session-dir <path> Base directory .marionette/sessions/ is created
                            under (default: current directory, or
                            \$$sessionDirEnvVar if set)
-                           native-* commands log a step only when
-                           --session, --session-dir or
+                           native-* commands with -i follow the app's
+                           session reports setting; without -i they log
+                           only when --session, --session-dir or
                            \$$sessionDirEnvVar is given
 
 ## Commands
@@ -800,6 +805,6 @@ If a command fails with a connection error, the app may have stopped.
 - Run `get-interactive-elements` first to discover what's on screen before interacting;
   add --ancestor-keys to list just one subtree on busy screens
 - Instance names allow any characters except "/", "\\", or control characters (e.g. device IDs like 192.168.1.1:5555)
-- Flutter commands are stateless — each opens a fresh connection, so no session management needed
+- Flutter commands are stateless — each opens a fresh connection; pass the same --session (or -i) to keep one report
 - native-* commands share a session started by native-connect; run native-disconnect at the end
 ''';

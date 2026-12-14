@@ -12,6 +12,19 @@ const sessionDirEnvVar = 'MARIONETTE_SESSION_DIR';
 /// older ones are deleted the next time a session is created.
 const defaultMaxSessions = 20;
 
+/// Marker file recording the exact slug a CLI session directory was created
+/// under. Resuming by title reads it back instead of matching a prefix of
+/// the directory name, which would let "checkout" resume "checkout-flow-…"
+/// and a title of "run" resume every untitled `run-<timestamp>` directory.
+const _slugMarkerFileName = '.session-slug';
+
+/// Marker file recording the registered instance (name and registration
+/// time) an untitled CLI session directory was created for.
+const _instanceMarkerFileName = '.session-instance';
+
+/// A `disconnect` line in `steps.md`; `disconnect` never has a selector.
+final _disconnectStepLine = RegExp(r'^- \[\d\d:\d\d:\d\d\] disconnect -> ');
+
 /// Creates session directories under `.marionette/sessions/`, and prunes old
 /// ones so the directory doesn't grow without bound.
 class SessionManager {
@@ -28,22 +41,105 @@ class SessionManager {
   /// [sessionDirEnvVar] environment variable; if neither is set, the base
   /// directory falls back to the process's current directory.
   Session create({String? title, String? baseDirOverride}) {
+    final sessionsDir = _sessionsDir(baseDirOverride);
+    final session =
+        Session.open(_freshDirectory(sessionsDir, slugifySessionTitle(title)));
+    _prune(sessionsDir, keep: session.directory.path);
+    return session;
+  }
+
+  /// For the CLI, where every command is its own process: resumes the most
+  /// recently used unconcluded session directory created under the same
+  /// slugified [title], or, without a title, for the same [instanceKey];
+  /// otherwise creates one and marks it with that key. With neither, this
+  /// is [create].
+  ///
+  /// The lookup and the creation hold an exclusive lock on the sessions
+  /// directory, so commands run in parallel for one run still share one
+  /// directory.
+  Session createOrResume({
+    String? title,
+    String? instanceKey,
+    String? baseDirOverride,
+  }) {
+    final slug = slugifySessionTitle(title);
+    final (markerFileName, key) = switch ((slug, instanceKey)) {
+      (final String slug, _) => (_slugMarkerFileName, slug),
+      (null, final String instanceKey) => (
+          _instanceMarkerFileName,
+          instanceKey
+        ),
+      (null, null) => (null, null),
+    };
+    if (markerFileName == null || key == null) {
+      return create(title: title, baseDirOverride: baseDirOverride);
+    }
+
+    final sessionsDir = _sessionsDir(baseDirOverride);
+    final lock = File(p.join(sessionsDir.path, '.lock'))
+        .openSync(mode: FileMode.append)
+      ..lockSync(FileLock.blockingExclusive);
+    try {
+      final existing = _mostRecentMatch(
+        sessionsDir,
+        (dir) =>
+            _readMarker(dir, markerFileName) == key ||
+            (slug != null && p.basename(dir.path).toLowerCase() == slug),
+      );
+      final Session session;
+      if (existing != null) {
+        session = Session.open(existing);
+      } else {
+        session = Session.open(_freshDirectory(sessionsDir, slug));
+        File(p.join(session.directory.path, markerFileName))
+            .writeAsStringSync(key);
+      }
+      _prune(sessionsDir, keep: session.directory.path);
+      return session;
+    } finally {
+      lock.closeSync();
+    }
+  }
+
+  Directory _sessionsDir(String? baseDirOverride) {
     final marionetteDir = Directory(
       p.join(_resolveBaseDir(baseDirOverride), '.marionette'),
     )..createSync(recursive: true);
     _ensureGitignored(marionetteDir);
-    final sessionsDir = Directory(p.join(marionetteDir.path, 'sessions'))
+    return Directory(p.join(marionetteDir.path, 'sessions'))
       ..createSync(recursive: true);
+  }
 
-    final slug = _slugify(title);
-    final directory = _freshDirectory(
-      sessionsDir,
-      '${slug ?? 'run'}-${_timestamp()}',
-    );
-    final session = Session.open(directory);
+  /// The most recently used directory in [sessionsDir] that [matches] and
+  /// is not concluded (see [_isConcluded]).
+  Directory? _mostRecentMatch(
+    Directory sessionsDir,
+    bool Function(Directory) matches,
+  ) {
+    final candidates = sessionsDir
+        .listSync()
+        .whereType<Directory>()
+        .where((d) => matches(d) && !_isConcluded(d))
+        .toList()
+      ..sort((a, b) => _lastUsed(b).compareTo(_lastUsed(a)));
+    return candidates.isEmpty ? null : candidates.first;
+  }
 
-    _prune(sessionsDir, keep: session.directory.path);
-    return session;
+  /// Whether [dir] holds a finished run: `report.md` exists, or `steps.md`
+  /// logged a `disconnect`. A finished run is never resumed, so a later run
+  /// under the same title can't append to it or overwrite its report.
+  bool _isConcluded(Directory dir) {
+    if (_hasReport(dir)) return true;
+    final stepsFile = File(p.join(dir.path, 'steps.md'));
+    if (!stepsFile.existsSync()) return false;
+    return stepsFile.readAsLinesSync().any(_disconnectStepLine.hasMatch);
+  }
+
+  String? _readMarker(Directory dir, String fileName) {
+    final marker = File(p.join(dir.path, fileName));
+    if (!marker.existsSync()) return null;
+    final value = marker.readAsStringSync().trim();
+    return value.isEmpty ? null : value;
   }
 
   /// Writes `.marionette/.gitignore` (just `*`) the first time a session is
@@ -68,11 +164,13 @@ class SessionManager {
     return Directory.current.path;
   }
 
-  /// A directory named [baseName] under [sessionsDir], disambiguated with a
-  /// numeric suffix if that name is already taken — e.g. two sessions
-  /// created within the same timestamp-resolution window (minute
-  /// granularity), which would otherwise silently share one directory.
-  Directory _freshDirectory(Directory sessionsDir, String baseName) {
+  /// A directory under [sessionsDir] named from [slug] and the time,
+  /// disambiguated with a numeric suffix if that name is already taken —
+  /// e.g. two sessions created within the same timestamp-resolution window
+  /// (minute granularity), which would otherwise silently share one
+  /// directory.
+  Directory _freshDirectory(Directory sessionsDir, String? slug) {
+    final baseName = '${slug ?? 'run'}-${_timestamp()}';
     var candidate = Directory(p.join(sessionsDir.path, baseName));
     var suffix = 2;
     while (candidate.existsSync()) {
@@ -113,28 +211,32 @@ class SessionManager {
   bool _hasReport(Directory dir) =>
       File(p.join(dir.path, 'report.md')).existsSync();
 
-  /// Longest slug kept from a [session_title] — well under common filesystem
-  /// filename limits (255 bytes) even after the `-<timestamp>` suffix and a
-  /// possible `-<n>` collision suffix (see [_freshDirectory]) are appended.
-  static const _maxSlugLength = 60;
-
-  String? _slugify(String? title) {
-    if (title == null) return null;
-    var slug = title
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '');
-    if (slug.length > _maxSlugLength) {
-      slug = slug.substring(0, _maxSlugLength).replaceAll(RegExp(r'-+$'), '');
-    }
-    return slug.isEmpty ? null : slug;
-  }
-
   String _timestamp() {
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
     return '${now.year}${two(now.month)}${two(now.day)}'
         'T${two(now.hour)}${two(now.minute)}';
   }
+}
+
+/// Longest slug kept from a session title — well under common filesystem
+/// filename limits (255 bytes) even after the `-<timestamp>` suffix and a
+/// possible `-<n>` collision suffix are appended.
+const _maxSessionSlugLength = 60;
+
+/// The slug a session directory is named from: [title] lowercased, with
+/// runs of other characters turned into `-`, truncated; null when nothing
+/// is left.
+String? slugifySessionTitle(String? title) {
+  if (title == null) return null;
+  var slug = title
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  if (slug.length > _maxSessionSlugLength) {
+    slug =
+        slug.substring(0, _maxSessionSlugLength).replaceAll(RegExp(r'-+$'), '');
+  }
+  return slug.isEmpty ? null : slug;
 }

@@ -32,6 +32,7 @@ final class AppConnectionResult {
     required this.generation,
     required this.uri,
     this.session,
+    this.joinedSession = false,
     this.reportWarning,
     this.uiSupport,
     this.uiSupportError,
@@ -41,6 +42,10 @@ final class AppConnectionResult {
   final int generation;
   final String uri;
   final Session? session;
+
+  /// Whether [session] is the one [AppConnectionService.connect] was asked
+  /// to join, not a fresh one.
+  final bool joinedSession;
   final Object? reportWarning;
 
   /// The app's UI integrations against the required scope, or null with
@@ -121,15 +126,20 @@ class AppConnectionService {
   ///
   /// [requiredUiLibraries] is the scope the app's UI integrations are
   /// reported against. The whole call gives up after [connectTimeout].
+  ///
+  /// [joinSession] is a session the native lane opened for this run: it
+  /// stays the session while connecting, and with session reports on the
+  /// app's steps log into it instead of a fresh one.
   Future<AppConnectionResult> connect({
     required String uri,
     String? sessionTitle,
     String? sessionDir,
     Set<UiSupportLibrary>? requiredUiLibraries,
+    Session? joinSession,
   }) async {
     final generation = ++_generation;
     logger.info('Connecting to app at $uri');
-    _setSession(null);
+    _setSession(joinSession);
     _requiredUiLibraries = null;
     onRetired?.call();
     try {
@@ -139,6 +149,7 @@ class AppConnectionService {
         sessionTitle: sessionTitle,
         sessionDir: sessionDir,
         requiredUiLibraries: requiredUiLibraries,
+        joinSession: joinSession,
       ).timeout(connectTimeout);
     } on TimeoutException {
       logger.severe('Timed out connecting to app at $uri');
@@ -163,6 +174,7 @@ class AppConnectionService {
     required String? sessionTitle,
     required String? sessionDir,
     required Set<UiSupportLibrary>? requiredUiLibraries,
+    required Session? joinSession,
   }) async {
     UiSupportReport? uiSupport;
     Object? uiSupportError;
@@ -234,8 +246,19 @@ class AppConnectionService {
       _ensureCurrent(generation);
       _requiredUiLibraries = requiredUiLibraries;
       if (!reportsEnabled) {
-        _setSession(null);
+        _setSession(joinSession);
         return result();
+      }
+      if (joinSession != null) {
+        _setSession(joinSession);
+        return AppConnectionResult(
+          generation: generation,
+          uri: uri,
+          session: joinSession,
+          joinedSession: true,
+          uiSupport: uiSupport,
+          uiSupportError: uiSupportError,
+        );
       }
       try {
         final session = sessionManager.create(

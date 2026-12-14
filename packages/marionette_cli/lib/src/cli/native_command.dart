@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:marionette_cli/src/cli/step_session.dart';
+import 'package:marionette_cli/src/instance_registry.dart';
 import 'package:marionette_cli/src/native_session_registry.dart';
 import 'package:marionette_mcp/src/native_service/android_native_connector.dart';
 import 'package:marionette_mcp/src/native_service/bootstrap_helpers.dart';
@@ -14,6 +15,7 @@ import 'package:marionette_mcp/src/native_service/webdriver_native_connector.dar
 import 'package:marionette_mcp/src/session/session.dart';
 import 'package:marionette_mcp/src/session/session_manager.dart';
 import 'package:marionette_mcp/src/session/step_logger.dart';
+import 'package:marionette_mcp/src/vm_service/vm_service_connector.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 /// Name of the native session used when `--native-device` is not given.
@@ -44,6 +46,9 @@ abstract class NativeCommand extends Command<int> {
   final NativeSessionRegistry nativeRegistry;
   final Map<String, String> environment;
 
+  /// Resolves `--instance`, whose run a native command logs into.
+  InstanceRegistry instanceRegistry = InstanceRegistry();
+
   /// Names of the commands of the runner, for [cliText].
   Set<String> get _commandNames => runner!.commands.keys.toSet();
 
@@ -71,6 +76,17 @@ abstract class NativeCommand extends Command<int> {
   @override
   Future<int> run() async {
     final args = toolArguments(argResults!);
+    final instanceName = globalResults?['instance'] as String?;
+    final instance = instanceName == null || instanceName.isEmpty
+        ? null
+        : instanceRegistry.get(instanceName);
+    if (instanceName != null && instanceName.isNotEmpty && instance == null) {
+      stderr.writeln(
+        'Instance "$instanceName" not found. '
+        'Use "marionette list" to see registered instances.',
+      );
+      return 1;
+    }
     final sessionName = nativeSessionName(globalResults);
     final info = nativeRegistry.get(sessionName);
     if (info == null) {
@@ -102,19 +118,32 @@ abstract class NativeCommand extends Command<int> {
     }
 
     final context = NativeServiceContext()..connector = connector;
-    final session = _openReportSession();
+    final session = await _openReportSession(info, instance);
     try {
       final CallToolResult result;
       try {
         result = await execute(context, args);
       } catch (e) {
-        _logStep(session, args, describeStepError('$e'));
+        _logStep(
+          session,
+          args,
+          describeStepError('$e', typedText: typedTextOf(name, args)),
+        );
         rethrow;
       }
       if (session != null) {
         final recorded =
             result.isError ? result : recordInSession(result, session);
-        _logStep(session, args, describeStepOutcome(name, recorded, session));
+        _logStep(
+          session,
+          args,
+          describeStepOutcome(
+            name,
+            recorded,
+            session,
+            typedText: typedTextOf(name, args),
+          ),
+        );
       }
       return await _print(result);
     } finally {
@@ -147,19 +176,61 @@ abstract class NativeCommand extends Command<int> {
     }
   }
 
-  /// The CLI cannot ask the app whether it enables session reports (a
-  /// native command has no Flutter connection), so a native command logs its
-  /// step only when `--session`, `--session-dir` or [sessionDirEnvVar] asks
-  /// for a report directory; `--session-dir` wins over the variable, as in
-  /// [SessionManager]. A directory that cannot be created costs only the
-  /// step log, as in the Flutter commands.
-  Session? _openReportSession() {
+  /// The run's session directory, as for the Flutter commands: the one
+  /// opened under the same `--session` title, or, without a title, the one
+  /// of the `--instance` [instance], or else the one of this native device
+  /// connection ([info]).
+  ///
+  /// With [instance], the app decides, as for its Flutter commands: no
+  /// directory when it does not enable session reports or cannot be asked.
+  /// Without one, the CLI has no app to ask, so a directory is opened only
+  /// when `--session`, `--session-dir` or [sessionDirEnvVar] asks for one;
+  /// `--session-dir` wins over the variable, as in [SessionManager]. A
+  /// directory that cannot be created costs only the step log, as in the
+  /// Flutter commands.
+  Future<Session?> _openReportSession(
+    NativeSessionInfo info,
+    InstanceInfo? instance,
+  ) async {
     final title = globalResults?['session'] as String?;
     final envDir = environment[sessionDirEnvVar]?.trim();
     final baseDir = globalResults?['session-dir'] as String? ??
         (envDir == null || envDir.isEmpty ? null : envDir);
+    if (instance != null) {
+      if (!await _instanceEnablesSessionReports(instance)) return null;
+      return resumeCliStepSession(
+        title: title,
+        instanceKey: cliInstanceKey(instance),
+        baseDirOverride: baseDir,
+      );
+    }
     if (title == null && baseDir == null) return null;
-    return createCliStepSession(title: title, baseDirOverride: baseDir);
+    return resumeCliStepSession(
+      title: title,
+      instanceKey:
+          'native:${info.name}@${info.createdAt.toUtc().toIso8601String()}',
+      baseDirOverride: baseDir,
+    );
+  }
+
+  Future<bool> _instanceEnablesSessionReports(InstanceInfo instance) async {
+    final timeout = int.tryParse(globalResults?['timeout'] as String? ?? '');
+    final connector = VmServiceConnector();
+    try {
+      await connector.connect(
+        instance.uri,
+        timeout: Duration(seconds: timeout ?? 5),
+      );
+      return await connector.getSessionReportsEnabled();
+    } catch (e) {
+      stderr.writeln(
+        'Warning: could not ask instance "${instance.name}" whether it '
+        'enables session reports, so this step is not logged: $e',
+      );
+      return false;
+    } finally {
+      await connector.disconnect();
+    }
   }
 
   void _logStep(Session? session, Map<String, dynamic> args, String outcome) {

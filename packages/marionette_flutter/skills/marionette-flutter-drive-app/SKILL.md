@@ -237,12 +237,13 @@ requirement — it exists because an instruction here, alone, gets skipped.
 The server appends two things there; don't write to them yourself:
 
 - **`steps.md`** — one line per tool call: the tool, a short selector, and the
-  outcome. No payloads (`enter_text` values are redacted).
+  outcome. No payloads: typed text is redacted, also where an error quotes it.
 - **`screenshots/`** — filled only by `take_screenshots` with `inline: false`,
   which you want once a screenshot is evidence you're citing rather than
   something to look at now (each inline image costs real visual tokens).
 
-You own **`report.md`**, which the server never writes. Write it once, at the
+You own **`report.md`**, which the server never writes, so keep typed values
+(passwords, test data) out of it: name the field instead. Write it once, at the
 end, from your own context, when the run completed or when you stop early (a
 blocking failure, a budget/time limit, an ambiguous requirement you can't
 resolve alone). A report for a run stopped early states *why* it stopped and
@@ -412,12 +413,10 @@ outermost first:
 `tap --key cell.joinButton --ancestor-keys session_2 --ancestor-keys grid.cell_3`.
 `marionette doctor` checks every registered instance and `unregister` cleans up
 stale ones; `marionette -i <name> doctor --required-ui-library <library>`
-checks one app's UI integrations against the libraries its source uses. Session reports work here too, but every CLI invocation is its own
-process with its own session directory: `--session <title>` (the CLI's
-`session_title`) names it and doesn't join invocations into one run, so a
-multi-step CLI run leaves one directory per command, where the MCP server keeps
-one per connection. The native `native-*` commands are in the native-lane
-reference.
+checks one app's UI integrations against the libraries its source uses. Session reports work here too: commands with the same `--session <title>`
+(the CLI's `session_title`) log into one directory until it has a `report.md`;
+without a title, so do commands for one `-i` instance until it is registered
+again. `native-*` commands are in the native-lane reference.
 
 ## Keeping this skill in sync
 

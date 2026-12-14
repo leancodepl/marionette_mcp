@@ -77,9 +77,11 @@ class MarionetteCommandRunner extends CommandRunner<int> {
         'session',
         help: 'Title for the session directory this command\'s step is '
             'logged into (see .marionette/sessions/). Keep it under ~60 '
-            'characters — longer is truncated. Every invocation gets its '
-            'own fresh session directory, titled from this if given. Falls '
-            'back to an untitled directory when omitted.',
+            'characters — longer is truncated. Commands with the same '
+            'title, Flutter and native-* alike, log into one directory '
+            'until it has a report.md; without a title, commands for one '
+            'registered --instance share a directory per registration, and '
+            '--uri commands get one each.',
       )
       ..addOption(
         'session-dir',
@@ -122,6 +124,9 @@ class MarionetteCommandRunner extends CommandRunner<int> {
     addCommand(NativePressKeyCommand(_nativeRegistry, _environment));
     addCommand(NativeHideKeyboardCommand(_nativeRegistry, _environment));
     addCommand(NativeNotificationsCommand(_nativeRegistry, _environment));
+    for (final command in commands.values.whereType<NativeCommand>()) {
+      command.instanceRegistry = _registry;
+    }
     addCommand(HelpAiCommand());
     addCommand(McpCommand());
   }

@@ -479,18 +479,26 @@ class NativePage extends StatelessComponent {
               rich(
                 'Native calls go into the same `steps.md` as the Flutter '
                 'ones, once `connect` has opened a session, so a report '
-                'covers both lanes. Text typed with `native_enter_text` is '
-                'logged as its length, never as the text. '
+                'covers both lanes. Before `connect`, pass `session_title` '
+                'to `native_connect` to open the session yourself: a '
+                '`connect` with the same title joins it, and for a run '
+                'without Flutter steps `native_disconnect` ends it. Text '
+                'typed with `native_enter_text` is logged as its length, '
+                'never as the text. '
                 '`native_take_screenshot(inline: false)` saves into '
                 '`screenshots/` like `take_screenshots`. See '
                 '[Reports](/docs/reports/#steps).',
               ),
             ),
             const Callout(
-              'A `native-*` CLI command has no Flutter connection to ask '
-              'whether reports are on, so it logs its step only when '
+              'A `native-*` CLI command logs into the run of the same '
+              '`--session` title. With `-i <instance>` it asks that app '
+              'whether reports are on, as its Flutter commands do, and logs '
+              'into the instance’s run, whichever lane comes first. Without '
+              '`-i` it has no app to ask, so it logs only when '
               '`--session`, `--session-dir` or `MARIONETTE_SESSION_DIR` is '
-              'given. '
+              'given; without a title, one native device connection is one '
+              'run. '
               '`native-take-screenshot` then also keeps a copy in the '
               'session’s `screenshots/`.',
             ),

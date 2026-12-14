@@ -7,6 +7,7 @@ import 'package:marionette_cli/src/cli/native_command.dart';
 import 'package:marionette_cli/src/instance_registry.dart';
 import 'package:marionette_cli/src/native_session_registry.dart';
 import 'package:marionette_mcp/src/native_service/native_connector.dart';
+import 'package:marionette_mcp/src/session/session_manager.dart';
 import 'package:test/test.dart';
 
 const _source = '<hierarchy>'
@@ -295,8 +296,9 @@ void main() {
     expect(Directory('${tempDir.path}/.marionette').existsSync(), isFalse);
   });
 
-  test('logs ok, without the elements, for get-elements and wait-for',
-      () async {
+  test(
+      'logs ok, without the elements, for get-elements and wait-for, '
+      'into one report for the device connection', () async {
     saveSession(sessionId: 'kept');
     server
       ..on('GET', '/session/kept/orientation', 'PORTRAIT')
@@ -311,15 +313,124 @@ void main() {
       expect(result.code, 0, reason: result.err);
     }
 
-    final steps = Directory('${tempDir.path}/reports/.marionette/sessions')
+    final sessions = Directory('${tempDir.path}/reports/.marionette/sessions')
         .listSync()
         .whereType<Directory>()
-        .map((dir) => File('${dir.path}/steps.md').readAsStringSync().trim())
-        .toList()
-      ..sort();
+        .toList();
+    expect(sessions, hasLength(1));
+    final steps = File('${sessions.single.path}/steps.md').readAsLinesSync();
     expect(steps, hasLength(2));
     expect(steps.first, matches(r'native-get-elements.* -> ok$'));
     expect(steps.last, matches(r'native-wait-for.* -> ok$'));
+  });
+
+  group('in a run with Flutter commands', () {
+    late InstanceRegistry instances;
+
+    setUp(() {
+      instances = InstanceRegistry(baseDir: '${tempDir.path}/instances');
+      saveSession(sessionId: 'kept');
+      server
+        ..on('GET', '/session/kept/orientation', 'PORTRAIT')
+        ..on('POST', '/session/kept/actions', null);
+    });
+
+    /// Starts the fixture app, with session reports on unless [reports] is
+    /// false, and registers it as instance `app`.
+    Future<void> registerApp({bool reports = true}) async {
+      final app = await Process.start(Platform.resolvedExecutable, [
+        '--enable-vm-service=0',
+        '--disable-service-auth-codes',
+        // DDS would take over the printed URI after start-up and drop the
+        // commands already connected to it ("Service connection disposed").
+        '--no-dds',
+        'test/cli/fixtures/fake_app.dart',
+        if (!reports) '--no-reports',
+      ]);
+      addTearDown(() async {
+        app.kill();
+        await app.exitCode;
+      });
+      final uri = await app.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .firstWhere((line) => line.startsWith('http'))
+          .timeout(const Duration(seconds: 30));
+      await instances.register('app', uri);
+    }
+
+    List<Directory> reports(String baseDir) {
+      final sessions = Directory('$baseDir/.marionette/sessions');
+      return sessions.existsSync()
+          ? sessions.listSync().whereType<Directory>().toList()
+          : [];
+    }
+
+    test(
+        'native steps first, then Flutter ones, of one instance share one '
+        'report', () async {
+      await registerApp();
+
+      final native =
+          await run(['-i', 'app', 'native-tap', '--x', '10', '--y', '20']);
+      final flutter = await run(['-i', 'app', 'get-logs']);
+
+      expect(native.code, 0, reason: native.err);
+      expect(flutter.code, 0, reason: flutter.err);
+      final steps = File('${reports(tempDir.path).single.path}/steps.md')
+          .readAsLinesSync();
+      expect(steps, hasLength(2));
+      expect(steps.first, contains('native-tap'));
+      expect(steps.last, contains('get-logs'));
+    });
+
+    test(
+        'with session reports off, an instance gets no report, even with a '
+        'session directory set', () async {
+      await registerApp(reports: false);
+
+      final result = await run(
+        ['-i', 'app', 'native-tap', '--x', '10', '--y', '20'],
+        environment: {'MARIONETTE_SESSION_DIR': tempDir.path},
+      );
+
+      expect(result.code, 0, reason: result.err);
+      expect(reports(tempDir.path), isEmpty);
+    });
+
+    test('with the same --session title, logs into the Flutter report',
+        () async {
+      final baseDir = '${tempDir.path}/reports';
+      final flutter = SessionManager().createOrResume(
+        title: 'checkout',
+        baseDirOverride: baseDir,
+      )..stepsFile.writeAsStringSync('- [10:00:00] tap key=a -> ok\n');
+
+      final result = await run([
+        '--session',
+        'checkout',
+        '--session-dir',
+        baseDir,
+        'native-tap',
+        '--x',
+        '10',
+        '--y',
+        '20',
+      ]);
+
+      expect(result.code, 0, reason: result.err);
+      expect(reports(baseDir).single.path, flutter.directory.path);
+      expect(flutter.stepsFile.readAsLinesSync(), hasLength(2));
+    });
+
+    test('an unknown --instance fails before the command runs', () async {
+      final result =
+          await run(['-i', 'nope', 'native-tap', '--x', '10', '--y', '20']);
+
+      expect(result.code, 1);
+      expect(result.err, contains('Instance "nope" not found'));
+      expect(server.requests, isNot(contains('POST /session/kept/actions')));
+    });
   });
 
   test('with only MARIONETTE_SESSION_DIR set, logs the tool message', () async {

@@ -7,6 +7,9 @@
 - Keep in-flight tool steps in their original report across reconnects, and clear connection status when the app disconnects.
 - Reject invalid SSE ports in the standalone MCP executable instead of falling back to stdio, and report startup failures, including log-file setup, with a nonzero exit code.
 - Expose public server and app-connection entrypoints, with typed MCP tools separated from startup and configuration.
+- Fix the CLI splitting one run into one session report per command. Commands with the same `--session` title, Flutter and `native-*` alike, log into one session directory again, until it has a `report.md` or a logged `disconnect`; without a title, commands for one registered `--instance` share a directory until it is registered again, a `native-*` command with `-i <instance>` logs into it when the app enables session reports, whichever lane runs first, and `native-*` commands without either share one per `native-connect`. `--uri` commands without a title and the MCP `connect` still open a fresh directory each
+- Add `session_title` and `session_dir` to `native_connect`: with no session open, it opens one for the native steps, a `connect` with the same `session_title` joins it, and `native_disconnect` ends it unless `connect` joined it
+- Fix `steps.md` keeping the typed text of `enter_text` and `native_enter_text` when an error from the app or the device quoted it: it is replaced by `[redacted]`. `disconnect` and `native_disconnect` now remind the agent to keep typed values out of `report.md`
 
 # 1.0.0
 

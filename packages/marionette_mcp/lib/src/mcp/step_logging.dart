@@ -35,13 +35,24 @@ const _shortConfirmationTools = {
 };
 
 // Session paths and report prompts are redundant inside the report itself.
-const _firstLineOnlyTools = {'connect', 'disconnect'};
+const _firstLineOnlyTools = {
+  'connect',
+  'disconnect',
+  'native_connect',
+  'native_disconnect',
+};
 
 /// Records one bounded outcome per call without persisting application payloads.
 class StepLogger {
   /// Current report session supplied by runtime lifecycle callbacks.
   /// In-flight calls and disconnect retain their own session snapshots.
   Session? session;
+
+  /// Set while [session] is one `native_connect` opened and no Flutter
+  /// `connect` has joined: the slug of its title, null when untitled. A
+  /// Flutter `connect` with the same title joins it; `native_disconnect`
+  /// ends it.
+  ({String? slug})? nativeSession;
 
   void logStep(
     String toolName,
@@ -62,7 +73,12 @@ class StepLogger {
       activeSession,
       toolName,
       args,
-      describeStepOutcome(toolName, result, activeSession),
+      describeStepOutcome(
+        toolName,
+        result,
+        activeSession,
+        typedText: typedTextOf(toolName, args),
+      ),
     );
   }
 }
@@ -70,13 +86,17 @@ class StepLogger {
 /// The outcome part of a step line for [result] of [toolName]. Shared
 /// between [StepLogger] (MCP tool calls) and the CLI's native commands,
 /// whose names (`native-tap`) are the tool names in kebab case.
+///
+/// [typedText] (see [typedTextOf]) is replaced by `[redacted]` wherever the
+/// result quotes it.
 String describeStepOutcome(
   String toolName,
   CallToolResult result,
-  Session session,
-) {
+  Session session, {
+  String? typedText,
+}) {
   if (result.isError) {
-    return describeStepError(_firstNonEmptyText(result));
+    return describeStepError(_firstNonEmptyText(result), typedText: typedText);
   }
 
   final tool = toolName.replaceAll('-', '_');
@@ -85,7 +105,8 @@ String describeStepOutcome(
     if (_firstLineOnlyTools.contains(tool)) {
       text = text.split('\n').first;
     }
-    final confirmation = describeStepConfirmation(text, session);
+    final confirmation =
+        describeStepConfirmation(text, session, typedText: typedText);
     if (confirmation != null) return confirmation;
   }
 

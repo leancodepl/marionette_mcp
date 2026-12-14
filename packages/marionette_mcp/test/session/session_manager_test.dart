@@ -180,4 +180,125 @@ void main() {
       expect(a.directory.existsSync(), isTrue);
     });
   });
+
+  group('createOrResume', () {
+    test('resumes the session created under the same title', () {
+      final manager = SessionManager();
+      final first = manager.createOrResume(
+        title: 'Checkout',
+        baseDirOverride: tempDir.path,
+      );
+      first.stepsFile.writeAsStringSync('- [14:12:03] tap key=a -> ok\n');
+
+      final second = manager.createOrResume(
+        title: 'Checkout',
+        baseDirOverride: tempDir.path,
+      );
+
+      expect(second.directory.path, first.directory.path);
+    });
+
+    test('resumes when passed back its own exact returned name', () {
+      final manager = SessionManager();
+      final first = manager.createOrResume(
+        title: 'Checkout',
+        baseDirOverride: tempDir.path,
+      );
+
+      final second = manager.createOrResume(
+        title: first.name,
+        baseDirOverride: tempDir.path,
+      );
+
+      expect(second.directory.path, first.directory.path);
+    });
+
+    test('a title never resumes a session whose slug only shares a prefix', () {
+      final manager = SessionManager();
+      final unrelated = manager.createOrResume(
+        title: 'Checkout flow',
+        baseDirOverride: tempDir.path,
+      );
+      final untitled = manager.create(baseDirOverride: tempDir.path);
+
+      final checkout = manager.createOrResume(
+        title: 'Checkout',
+        baseDirOverride: tempDir.path,
+      );
+      final run = manager.createOrResume(
+        title: 'run',
+        baseDirOverride: tempDir.path,
+      );
+
+      expect(checkout.directory.path, isNot(unrelated.directory.path));
+      expect(run.directory.path, isNot(untitled.directory.path));
+    });
+
+    test('never resumes a session that has a report.md', () {
+      final manager = SessionManager();
+      final first = manager.createOrResume(
+        title: 'Checkout',
+        baseDirOverride: tempDir.path,
+      );
+      File(p.join(first.directory.path, 'report.md')).writeAsStringSync('x');
+
+      final second = manager.createOrResume(
+        title: first.name,
+        baseDirOverride: tempDir.path,
+      );
+
+      expect(second.directory.path, isNot(first.directory.path));
+    });
+
+    test('never resumes a session that logged a disconnect', () {
+      final manager = SessionManager();
+      final first = manager.createOrResume(
+        title: 'Checkout',
+        baseDirOverride: tempDir.path,
+      );
+      first.stepsFile.writeAsStringSync(
+        '- [14:12:12] disconnect -> Successfully disconnected from app\n',
+      );
+
+      final second = manager.createOrResume(
+        title: 'Checkout',
+        baseDirOverride: tempDir.path,
+      );
+
+      expect(second.directory.path, isNot(first.directory.path));
+    });
+
+    test('without a title, resumes per instance key and keeps instances apart',
+        () {
+      final manager = SessionManager();
+      final a = manager.createOrResume(
+        instanceKey: 'a@2026-12-14T10:00:00.000Z',
+        baseDirOverride: tempDir.path,
+      );
+      final b = manager.createOrResume(
+        instanceKey: 'b@2026-12-14T10:00:00.000Z',
+        baseDirOverride: tempDir.path,
+      );
+      final aAgain = manager.createOrResume(
+        instanceKey: 'a@2026-12-14T10:00:00.000Z',
+        baseDirOverride: tempDir.path,
+      );
+      final aRegisteredAgain = manager.createOrResume(
+        instanceKey: 'a@2026-12-14T11:00:00.000Z',
+        baseDirOverride: tempDir.path,
+      );
+
+      expect(aAgain.directory.path, a.directory.path);
+      expect(b.directory.path, isNot(a.directory.path));
+      expect(aRegisteredAgain.directory.path, isNot(a.directory.path));
+    });
+
+    test('with neither a title nor an instance key, always creates', () {
+      final manager = SessionManager();
+      final first = manager.createOrResume(baseDirOverride: tempDir.path);
+      final second = manager.createOrResume(baseDirOverride: tempDir.path);
+
+      expect(second.directory.path, isNot(first.directory.path));
+    });
+  });
 }

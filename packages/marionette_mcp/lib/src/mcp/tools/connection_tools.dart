@@ -1,5 +1,7 @@
 import 'package:marionette_mcp/src/formatting.dart';
 import 'package:marionette_mcp/src/mcp/step_logging.dart';
+import 'package:marionette_mcp/src/session/report_steps.dart';
+import 'package:marionette_mcp/src/session/session_manager.dart';
 import 'package:marionette_mcp/src/vm_service/app_connection_service.dart';
 import 'package:marionette_mcp/src/vm_service/ui_support_library.dart';
 import 'package:mcp_dart/mcp_dart.dart';
@@ -93,7 +95,18 @@ class ConnectTool extends ConnectionTool {
   @override
   Future<CallToolResult> execute(
       Map<String, dynamic> args, RequestHandlerExtra extra) async {
+    // A session native_connect opened under the same title stays the run's
+    // session; any other is left behind like a previous connect's.
+    final stepLogger = context.stepLogger;
+    final nativeSession = stepLogger.nativeSession;
+    final joinSession = nativeSession != null &&
+            nativeSession.slug ==
+                slugifySessionTitle(args['session_title'] as String?)
+        ? stepLogger.session
+        : null;
+    if (joinSession == null) stepLogger.nativeSession = null;
     final outcome = await context.connection.connect(
+      joinSession: joinSession,
       uri: args['uri'] as String,
       sessionTitle: args['session_title'] as String?,
       sessionDir: args['session_dir'] as String?,
@@ -103,6 +116,7 @@ class ConnectTool extends ConnectionTool {
         final wireNames => UiSupportLibrary.parseAll(wireNames),
       },
     );
+    if (outcome.joinedSession) stepLogger.nativeSession = null;
     final result = _result(outcome);
     if (context.connection.ownsConnection(outcome.generation)) {
       context.stepLogger.logStep(name, args, result);
@@ -152,6 +166,7 @@ class ConnectTool extends ConnectionTool {
         TextContent(
           text: session != null
               ? '$text\nOpened session: ${session.directory.path}'
+                  '${outcome.joinedSession ? ' (the one native_connect opened)' : ''}'
               : warning != null
                   ? '$text\nCould not open a session directory, so this run '
                       'will not be logged: $warning'
@@ -199,7 +214,7 @@ class DisconnectTool extends ConnectionTool {
     final error = outcome.error;
     final nudge = session == null
         ? ''
-        : '\nSession: ${session.directory.path}\nWrite report.md now.';
+        : '\nSession: ${session.directory.path}\n$reportNudge';
     final result = error == null
         ? CallToolResult(
             structuredContent: {
@@ -217,6 +232,7 @@ class DisconnectTool extends ConnectionTool {
     if (!context.isDisposed) {
       disconnectLogger.logStep('disconnect', args, result);
     }
+    context.stepLogger.nativeSession = null;
     return result;
   }
 }

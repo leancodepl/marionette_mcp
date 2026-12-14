@@ -11,6 +11,12 @@ final _sensitiveSelectorPattern = RegExp(
   caseSensitive: false,
 );
 
+/// What `disconnect` and `native_disconnect` tell the agent after the
+/// session path: the agent writes report.md, so only it can keep the typed
+/// values steps.md redacts out of the report.
+const reportNudge =
+    'Write report.md now. Never quote typed text (passwords, test data) in it.';
+
 const _maxOutcomeLength = 200;
 
 // Allow room for a bounded error message and stack summary.
@@ -62,8 +68,16 @@ void appendReportStep(
 /// Sanitizes synthesized confirmations; never pass arbitrary application data.
 /// Relativizes paths, redacts URI credentials, and bounds the result to one line.
 /// Returns null when no confirmation text remains.
-String? describeStepConfirmation(String text, Session session) {
-  final relativeText = _relativizeSessionPaths(text, session);
+///
+/// [typedText] (see [typedTextOf]) is replaced by `[redacted]` wherever
+/// [text] quotes it.
+String? describeStepConfirmation(
+  String text,
+  Session session, {
+  String? typedText,
+}) {
+  final relativeText =
+      _relativizeSessionPaths(_redactTypedText(text, typedText), session);
   return relativeText.isEmpty
       ? null
       : _truncateText(_oneLine(_redactUrisIn(relativeText)));
@@ -72,7 +86,11 @@ String? describeStepConfirmation(String text, Session session) {
 /// Summarizes MCP or CLI errors without persisting URI credentials.
 /// Structured extension errors include a few stack frames; other errors use
 /// bounded plain text.
-String describeStepError(String text) {
+///
+/// [typedText] (see [typedTextOf]) is replaced by `[redacted]` wherever
+/// [text] quotes it.
+String describeStepError(String text, {String? typedText}) {
+  text = _redactTypedText(text, typedText);
   if (text.isEmpty) return 'error: failed';
 
   final exceptionData = _tryParseExceptionJson(text);
@@ -85,6 +103,36 @@ String describeStepError(String text) {
   }
 
   return 'error: ${_truncateText(_oneLine(_redactUrisIn(text)))}';
+}
+
+/// The text [toolName] typed: `enter_text`'s `input` or
+/// `native_enter_text`'s `text`, also under their CLI command names. Null
+/// for every other tool.
+String? typedTextOf(String toolName, Map<String, dynamic> args) =>
+    switch (toolName.replaceAll('-', '_')) {
+      'enter_text' => args['input'],
+      'native_enter_text' => args['text'],
+      _ => null,
+    } as String?;
+
+/// [text] with every occurrence of [typedText] replaced, before any
+/// truncation could cut a quoted value in half. Also replaces the value as
+/// a JSON string body, escaped once or twice, which is how an error passed
+/// on as JSON (the VM service extension error shape, see
+/// [describeStepError]) quotes a value with a quote, backslash or line
+/// break.
+String _redactTypedText(String text, String? typedText) {
+  if (typedText == null || typedText.isEmpty) return text;
+  final escaped = _jsonStringBody(typedText);
+  for (final form in {_jsonStringBody(escaped), escaped, typedText}) {
+    text = text.replaceAll(form, '[redacted]');
+  }
+  return text;
+}
+
+String _jsonStringBody(String value) {
+  final encoded = jsonEncode(value);
+  return encoded.substring(1, encoded.length - 1);
 }
 
 // Recognize only the VM extension's structured error suffix; other formats
