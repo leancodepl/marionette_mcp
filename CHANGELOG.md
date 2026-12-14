@@ -3,6 +3,7 @@
 - Add output schemas and structured success results to MCP tools while preserving existing text and images.
 - Add output schemas and structured success results to the `native_*` tools. `native_get_elements` and `native_wait_for` return the same object as their JSON text, `native_get_elements` with a `count`; `native_hide_keyboard` reports `wasShown`.
 - Upgrade `mcp_dart` to `^2.4.3` and use its fixed dynamic-tool removal on reconnect.
+- Fix `marionette` ending with an unhandled `FileSystemException` when its reader closes the pipe, as in `marionette get-interactive-elements | head -5`: it now writes what it buffered and exits quietly with 141, the status of a process that `SIGPIPE` ended ([#160](https://github.com/leancodepl/marionette_mcp/issues/160))
 - Fix MCP server shutdown leaving app connections open.
 - Keep in-flight tool steps in their original report across reconnects, and clear connection status when the app disconnects.
 - Reject invalid SSE ports in the standalone MCP executable instead of falling back to stdio, and report startup failures, including log-file setup, with a nonzero exit code.
