@@ -1,7 +1,7 @@
 import 'package:args/args.dart';
 import 'package:marionette_cli/src/cli/native_command.dart';
 import 'package:marionette_mcp/src/native_service/native_service_context.dart';
-import 'package:marionette_mcp/src/native_service/tools/notification_tools.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/notification_tools.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 class NativeNotificationsCommand extends NativeCommand {

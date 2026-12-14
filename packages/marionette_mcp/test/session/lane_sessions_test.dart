@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:marionette_mcp/src/mcp/mcp.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/native_tools.dart';
 import 'package:marionette_mcp/src/native_service/native_exceptions.dart';
 import 'package:marionette_mcp/src/native_service/native_service_context.dart';
-import 'package:marionette_mcp/src/vm_service/vm_service_context.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -38,8 +39,8 @@ void main() {
         ),
       ),
     );
-    vmService.registerTools(server, enableNativeLane: true);
-    native.registerTools(server, stepLogger: vmService.stepLogger);
+    registerMcpTools(server, context: vmService);
+    registerNativeTools(server, native, stepLogger: vmService.stepLogger);
     final toServer = StreamController<List<int>>();
     final toClient = StreamController<List<int>>();
     await server.connect(
@@ -55,7 +56,7 @@ void main() {
       await client.close();
       await server.close();
       await native.dispose();
-      await vmService.connector.disconnect();
+      await vmService.dispose();
     });
   });
 

@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:marionette_mcp/src/native_service/native_connector.dart';
 import 'package:marionette_mcp/src/native_service/native_service_context.dart';
-import 'package:marionette_mcp/src/native_service/tools/arg_validation.dart';
+import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
+import 'package:marionette_mcp/src/mcp/step_logging.dart';
+import 'package:marionette_mcp/src/mcp/tools/tool_runner.dart';
+import 'package:marionette_mcp/src/session/report_steps.dart';
+import 'package:marionette_mcp/src/session/session.dart';
 import 'package:marionette_mcp/src/session/session_manager.dart';
-import 'package:marionette_mcp/src/session/step_logger.dart';
-import 'package:marionette_mcp/src/tool_runner.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 /// Registers native-connector connection lifecycle tools.
@@ -88,7 +90,9 @@ void registerNativeConnectionTools(
 }
 
 /// Opens a session for the native steps when `native_connect`'s [args] ask
-/// for one and no session is open, and names it in [result].
+/// for one and no session is open, and names it in [result]. A session it
+/// opens gets this call's own step here: the logging wrapper logs into the
+/// session that was open when the call started.
 CallToolResult _openNativeSession(
   StepLogger stepLogger,
   Map<String, dynamic> args,
@@ -98,6 +102,7 @@ CallToolResult _openNativeSession(
   final baseDir = args['session_dir'] as String?;
   final active = stepLogger.session;
   String note;
+  Session? opened;
   if (active != null) {
     note = 'Logging into the open session: ${active.directory.path}';
   } else if (title == null && baseDir == null) {
@@ -111,13 +116,14 @@ CallToolResult _openNativeSession(
       stepLogger
         ..session = session
         ..nativeSession = (slug: slugifySessionTitle(title));
+      opened = session;
       note = 'Opened session: ${session.directory.path}';
     } on FileSystemException catch (e) {
       note = 'Could not open a session directory, so this run will not be '
           'logged: $e';
     }
   }
-  return CallToolResult(
+  final noted = CallToolResult(
     content: [
       for (final content in result.content)
         if (content case TextContent(:final text))
@@ -126,11 +132,14 @@ CallToolResult _openNativeSession(
           content,
     ],
   );
+  if (opened != null) stepLogger.logStep('native_connect', args, noted);
+  return noted;
 }
 
 /// Ends the session `native_connect` opened, unless a Flutter `connect`
-/// joined it: logs this call's own step first, since the logging wrapper
-/// finds no session afterwards, and points [result] at the report.
+/// joined it, and points [result] at the report. The logging wrapper still
+/// logs this call into it: it logs into the session open when the call
+/// started.
 CallToolResult _endNativeSession(
   StepLogger stepLogger,
   Map<String, dynamic> args,
@@ -149,7 +158,6 @@ CallToolResult _endNativeSession(
     ],
   );
   stepLogger
-    ..logStep('native_disconnect', args, ended)
     ..session = null
     ..nativeSession = null;
   return ended;

@@ -58,6 +58,7 @@ class Session {
 
     final paths = <String>[];
     for (final screenshot in screenshots) {
+      final bytes = base64Decode(screenshot);
       // Created exclusively, so a save running in parallel (CLI commands of
       // one run share the session) that took this number moves this one on
       // instead of overwriting it.
@@ -74,7 +75,7 @@ class Session {
         } on PathExistsException {
           continue;
         }
-        file.writeAsBytesSync(base64Decode(screenshot));
+        file.writeAsBytesSync(bytes);
         paths.add(file.path);
         break;
       }
