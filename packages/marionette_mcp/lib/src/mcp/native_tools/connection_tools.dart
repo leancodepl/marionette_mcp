@@ -3,6 +3,7 @@ import 'package:marionette_mcp/src/native_service/native_service_context.dart';
 import 'package:marionette_mcp/src/mcp/native_tools/arg_validation.dart';
 import 'package:marionette_mcp/src/mcp/step_logging.dart';
 import 'package:marionette_mcp/src/mcp/tools/tool_runner.dart';
+import 'package:marionette_mcp/src/mcp/tools/tool_results.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 /// Registers native-connector connection lifecycle tools.
@@ -27,6 +28,7 @@ void registerNativeConnectionTools(
           'Requires platform=android|ios; optionally pass serial (Android) or '
           'udid (iOS simulator).',
       annotations: const ToolAnnotations(title: 'Connect Native Connector'),
+      outputSchema: messageOutputSchema,
       inputSchema: ToolInputSchema(
         properties: {
           'platform': JsonSchema.string(
@@ -54,6 +56,7 @@ void registerNativeConnectionTools(
           'and releases device-side processes (UIAutomator2 / WDA). '
           'Does not affect the Flutter VM-service connection.',
       annotations: const ToolAnnotations(title: 'Disconnect Native Connector'),
+      outputSchema: messageOutputSchema,
       inputSchema: const ToolInputSchema(properties: {}),
       callback: (args, extra) => handleNativeDisconnect(context),
     );
@@ -81,13 +84,8 @@ Future<CallToolResult> handleNativeConnect(
   );
   return runTool(logger, 'connect native connector', () async {
     await context.connect(platform, serial: serial, udid: udid);
-    return CallToolResult(
-      content: [
-        TextContent(
-          text: 'Successfully connected native connector '
-              '(platform=${platform.name})',
-        ),
-      ],
+    return messageResult(
+      'Successfully connected native connector (platform=${platform.name})',
     );
   });
 }
@@ -98,10 +96,6 @@ Future<CallToolResult> handleNativeDisconnect(NativeServiceContext context) {
   logger.info('Disconnecting native connector');
   return runTool(logger, 'disconnect native connector', () async {
     await context.dispose();
-    return CallToolResult(
-      content: [
-        const TextContent(text: 'Successfully disconnected native connector'),
-      ],
-    );
+    return messageResult('Successfully disconnected native connector');
   });
 }

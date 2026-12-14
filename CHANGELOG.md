@@ -1,6 +1,7 @@
 # Unreleased
 
 - Add output schemas and structured success results to MCP tools while preserving existing text and images.
+- Add output schemas and structured success results to the `native_*` tools. `native_get_elements` and `native_wait_for` return the same object as their JSON text, `native_get_elements` with a `count`; `native_hide_keyboard` reports `wasShown`.
 - Upgrade `mcp_dart` to `^2.4.3` and use its fixed dynamic-tool removal on reconnect.
 - Fix MCP server shutdown leaving app connections open.
 - Keep in-flight tool steps in their original report across reconnects, and clear connection status when the app disconnects.
