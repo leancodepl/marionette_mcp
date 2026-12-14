@@ -16,6 +16,10 @@ class FakeVmService {
   /// The WebSockets clients opened, in order.
   final sockets = <WebSocket>[];
 
+  /// Per socket in [sockets], completes when the client closes it: the
+  /// server's read side ends once the client's close frame arrives.
+  final clientCloses = <Future<void>>[];
+
   /// Whether the server completes the WebSocket upgrade at all.
   bool acceptUpgrade = true;
 
@@ -87,7 +91,9 @@ class FakeVmService {
       compression: CompressionOptions.compressionOff,
     );
     sockets.add(socket);
-    socket.listen((data) async {
+    final clientClosed = Completer<void>();
+    clientCloses.add(clientClosed.future);
+    socket.listen(onDone: clientClosed.complete, (data) async {
       final request = jsonDecode(data as String) as Map<String, dynamic>;
       final method = request['method'] as String;
       receivedMethods.add(method);

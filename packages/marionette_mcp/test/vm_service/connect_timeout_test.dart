@@ -152,6 +152,27 @@ void main() {
     expect(connector.isConnected, isTrue);
   });
 
+  test('a timed-out attempt closes its connection and leaves the next alone',
+      () async {
+    vmService.answerRequests = false;
+    final other = await FakeVmService.start();
+    addTearDown(other.close);
+
+    await expectLater(
+      connector.connect(
+        vmService.uri,
+        timeout: const Duration(milliseconds: 300),
+      ),
+      throwsA(isA<TimeoutException>()),
+    );
+    await vmService.clientCloses.single.timeout(const Duration(seconds: 2));
+    expect(connector.isConnected, isFalse);
+
+    await connector.connect(other.uri);
+    expect(other.sockets, hasLength(1));
+    expect(connector.isConnected, isTrue);
+  });
+
   test('an unanswered attempt closes its connection and leaves the next alone',
       () async {
     vmService.answerRequests = false;
