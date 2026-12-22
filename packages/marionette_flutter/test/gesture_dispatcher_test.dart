@@ -1043,6 +1043,53 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'pinch zoom on an element narrower than startDistance scales that '
+      'element, not its neighbour',
+      timeout: _timeout,
+      (WidgetTester tester) async {
+        var neighbourDragged = false;
+        double? targetScale;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                GestureDetector(
+                  onHorizontalDragStart: (_) => neighbourDragged = true,
+                  child: const ColoredBox(
+                    color: Colors.red,
+                    child: SizedBox(width: 150, height: 100),
+                  ),
+                ),
+                GestureDetector(
+                  key: const ValueKey('target'),
+                  onScaleUpdate: (details) => targetScale = details.scale,
+                  child: const ColoredBox(
+                    color: Colors.blue,
+                    child: SizedBox(width: 150, height: 100),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        await tester.runAsync(
+          () => GestureDispatcher().pinchZoom(
+            const KeyMatcher('target'),
+            WidgetFinder(),
+            const MarionetteConfiguration(),
+            scale: 2.0,
+          ),
+        );
+        await tester.pump();
+
+        expect(neighbourDragged, isFalse);
+        expect(targetScale, closeTo(2.0, 0.01));
+      },
+    );
   });
 
   group('GestureDispatcher - secondaryTap', () {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:marionette_flutter/src/binding/marionette_configuration.dart';
@@ -450,6 +452,10 @@ class GestureDispatcher {
   /// - scale < 1.0: zoom out (fingers move together)
   ///
   /// [startDistance] is the initial distance between the two fingers in pixels.
+  /// For an element, it is capped at 80% of the element's width so both
+  /// fingers start on it.
+  ///
+  /// Throws if either finger would start on something other than the element.
   Future<void> pinchZoom(
     WidgetMatcher matcher,
     WidgetFinder widgetFinder,
@@ -486,11 +492,23 @@ class GestureDispatcher {
     }
 
     final globalCenter = _globalCenterOf(element);
+    final box = element.renderObject! as RenderBox;
+    final fittedStartDistance = math.min(startDistance, box.size.width * 0.8);
+
+    for (final dx in [-fittedStartDistance / 2, fittedStartDistance / 2]) {
+      final finger = box.globalToLocal(globalCenter + Offset(dx, 0));
+      if (!isElementHittableAt(element, finger)) {
+        throw Exception(
+          'Cannot pinch the element matching ${matcher.toJson()}: a finger '
+          'would start on another widget that covers it',
+        );
+      }
+    }
 
     await _dispatchPinchZoomAtPosition(
       globalCenter,
       scale: scale,
-      startDistance: startDistance,
+      startDistance: fittedStartDistance,
       viewId: _viewIdOfElement(element),
     );
   }
