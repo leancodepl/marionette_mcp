@@ -1,6 +1,9 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
+
+import 'screencast_test_helpers.dart';
 
 class _CombinedBinding extends WidgetsFlutterBinding
     with _OtherBindingMixin, MarionetteBindingMixin {
@@ -10,6 +13,10 @@ class _CombinedBinding extends WidgetsFlutterBinding
 
   @override
   MarionetteConfiguration get configuration => _configuration;
+
+  @override
+  ViewConfiguration createViewConfigurationFor(RenderView renderView) =>
+      ScaledViewConfiguration();
 }
 
 void main() {
@@ -50,6 +57,27 @@ void main() {
 
     final service = MarionetteBindingMixin.maybeDeviceConfigService!;
     expect(service.setOverrides(textScale: 1.5).textScale, 1.5);
+  });
+
+  test(
+      'the screencast viewport is the composited size when the binding scales '
+      'the root into another surface', () async {
+    final binding = MarionetteBindingMixin.ensureInitialized(
+      () => _CombinedBinding(const MarionetteConfiguration()),
+    );
+    runApp(const SizedBox());
+    await binding.endOfFrame;
+    expect(
+      binding.renderViews.single.flutterView.physicalSize,
+      isNot(const Size(400, 400)),
+    );
+
+    final server = binding.screencastServer;
+    addTearDown(server.stopScreencast);
+    final info = await server.startScreencast();
+
+    expect(info['viewportWidth'], 400);
+    expect(info['viewportHeight'], 400);
   });
 }
 
