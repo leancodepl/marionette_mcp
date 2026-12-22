@@ -1,4 +1,4 @@
-# Unreleased
+# 1.1.0
 
 - Fix `tap(text:)` not finding an `IconButton` or `FloatingActionButton` by its tooltip: `get_interactive_elements` reports the tooltip as `text` when the button shows no text, also for `BackButton`, `CloseButton` and the drawer button of an `AppBar`. The tooltip takes the place of an `Icon`'s `semanticLabel`, which `tap(text:)` does not match. A button that shows text, such as an extended `FloatingActionButton` or a `Text` with a `semanticsLabel`, keeps reporting it
 
