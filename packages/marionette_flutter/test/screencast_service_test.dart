@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marionette_flutter/src/services/screencast_service.dart';
 
+import 'screencast_test_helpers.dart';
+
 /// Creates raw RGBA bytes for the given dimensions.
 Uint8List _createRgba(int width, int height,
     {int r = 255, int g = 0, int b = 0}) {
@@ -676,6 +678,59 @@ void main() {
     });
   });
 
+  group('Given a scaled root, ScreencastService', () {
+    /// Starts a screencast and returns the target sizes its capturer is
+    /// asked for.
+    Future<List<(int?, int?)>> requestedTargets(
+      WidgetTester tester, {
+      Size? maxSize,
+    }) async {
+      await pumpScaledApp(tester);
+
+      final targets = <(int?, int?)>[];
+      final service = ScreencastService(
+        maxSize: maxSize,
+        frameCapturer: (renderView, {targetWidth, targetHeight}) async {
+          targets.add((targetWidth, targetHeight));
+          final width = targetWidth ?? 1;
+          final height = targetHeight ?? 1;
+          return CapturedFrame(
+            bytes: Uint8List(width * height * 4),
+            width: width,
+            height: height,
+          );
+        },
+      );
+
+      service.start(onFrame: (_) async {});
+      await tester.pump(const Duration(milliseconds: 40));
+      await service.stop();
+
+      return targets;
+    }
+
+    testWidgets('When started, Then frames are requested at the surface size',
+        (tester) async {
+      final targets = await requestedTargets(tester);
+
+      expect(targets, isNotEmpty);
+      expect(targets, everyElement((400, 400)));
+    });
+
+    testWidgets('When started with maxSize, Then the surface is fitted into it',
+        (tester) async {
+      final targets = await requestedTargets(
+        tester,
+        maxSize: const Size(200, 200),
+      );
+
+      // 400x400 fitted into 200x200; the 200x400 the view reports would
+      // give 100x200 instead.
+      expect(targets, isNotEmpty);
+      expect(targets, everyElement((200, 200)));
+    });
+  });
+
   group('defaultFrameCapturer', () {
     testWidgets(
         'When the target is smaller than the viewport, Then the whole scene is downscaled into it',
@@ -708,13 +763,25 @@ void main() {
       expect(captured!.width, equals(100));
       expect(captured.height, equals(200));
       // A top-left 100x200 crop of the 200x400 scene would be red everywhere.
-      expect(_pixelAt(captured, 25, 50), equals([255, 0, 0, 255]));
-      expect(_pixelAt(captured, 75, 150), equals([0, 0, 255, 255]));
+      expect(pixelAt(captured, 25, 50), equals([255, 0, 0, 255]));
+      expect(pixelAt(captured, 75, 150), equals([0, 0, 255, 255]));
+    });
+
+    testWidgets(
+        'Given a scaled root, When defaultFrameCapturer captures, Then the frame is the whole surface',
+        (tester) async {
+      final renderView = await pumpScaledApp(tester);
+
+      final captured = await tester.runAsync(
+        () => defaultFrameCapturer(renderView),
+      );
+
+      expect(captured!.width, 400);
+      expect(captured.height, 400);
+      // The app covers x 100..300 of the surface, the full height.
+      expect(pixelAt(captured, 200, 390), [0, 0, 255, 255]);
+      expect(pixelAt(captured, 50, 200), isNot([0, 0, 255, 255]));
+      expect(pixelAt(captured, 350, 200), isNot([0, 0, 255, 255]));
     });
   });
-}
-
-List<int> _pixelAt(CapturedFrame frame, int x, int y) {
-  final offset = (y * frame.width + x) * 4;
-  return frame.bytes.sublist(offset, offset + 4);
 }

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
+import 'package:marionette_flutter/src/services/composited_size.dart';
 import 'package:marionette_flutter/src/services/screencast_service.dart';
 
 /// Web-compatible frame capturer using [OffsetLayer.toImage].
@@ -21,8 +22,7 @@ Future<CapturedFrame?> webFrameCapturer(
   int? targetWidth,
   int? targetHeight,
 }) async {
-  final flutterView = renderView.flutterView;
-  final size = flutterView.physicalSize;
+  final size = compositedPhysicalSize(renderView);
 
   if (size.isEmpty) return null;
 

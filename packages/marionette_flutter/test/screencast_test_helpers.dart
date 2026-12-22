@@ -1,6 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:marionette_flutter/src/services/screencast_service.dart';
 
 /// A fake ScreencastService that doesn't use timers or rendering.
@@ -32,6 +35,46 @@ class FakeScreencastService extends ScreencastService {
   Future<void> deliverFrame(ScreencastFrame frame) async {
     await onFrameCallback?.call(frame);
   }
+}
+
+/// Lays the root out at 100x200 logical pixels and composites it into a
+/// 400x400 surface, scaled by 2 and shifted 100 pixels right — the way a
+/// device simulator fits a simulated screen into the real window.
+class ScaledViewConfiguration extends ViewConfiguration {
+  ScaledViewConfiguration()
+      : super(
+          logicalConstraints: BoxConstraints.tight(const Size(100, 200)),
+          physicalConstraints: BoxConstraints.tight(const Size(400, 400)),
+          devicePixelRatio: 2,
+        );
+
+  @override
+  Matrix4 toMatrix() =>
+      Matrix4.diagonal3Values(2, 2, 1)..setTranslationRaw(100, 0, 0);
+
+  @override
+  Size toPhysicalSize(Size logicalSize) => const Size(400, 400);
+}
+
+/// Pumps a blue app under a [ScaledViewConfiguration] and returns its view.
+Future<RenderView> pumpScaledApp(WidgetTester tester) async {
+  // Like a simulator's view, this one reports the simulated screen (100x200
+  // at 2x), not the 400x400 surface the configuration composites into.
+  tester.view.physicalSize = const Size(200, 400);
+  tester.view.devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(const ColoredBox(color: Color(0xFF0000FF)));
+
+  final renderView = tester.binding.renderViews.first;
+  renderView.configuration = ScaledViewConfiguration();
+  await tester.pump();
+  return renderView;
+}
+
+/// The RGBA values of the pixel at [x], [y] in [frame].
+List<int> pixelAt(CapturedFrame frame, int x, int y) {
+  final offset = (y * frame.width + x) * 4;
+  return frame.bytes.sublist(offset, offset + 4);
 }
 
 /// Creates a fake [ScreencastFrame] with synthetic RGBA data.

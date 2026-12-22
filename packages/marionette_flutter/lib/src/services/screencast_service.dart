@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:marionette_flutter/src/services/composited_size.dart';
 
 /// A single captured frame with metadata.
 class ScreencastFrame {
@@ -60,15 +61,14 @@ typedef FrameCapturer = Future<CapturedFrame?> Function(
 ///
 /// If [targetWidth] and [targetHeight] are provided, the scene is scaled to
 /// those dimensions in the same rasterization pass. Otherwise captures at the
-/// view's physical size. Returns raw RGBA bytes via [ImageByteFormat.rawRgba]
+/// size the view is composited at (see [compositedPhysicalSize]). Returns raw RGBA bytes via [ImageByteFormat.rawRgba]
 /// — essentially free compared to PNG encoding.
 Future<CapturedFrame?> defaultFrameCapturer(
   RenderView renderView, {
   int? targetWidth,
   int? targetHeight,
 }) async {
-  final flutterView = renderView.flutterView;
-  final size = flutterView.physicalSize;
+  final size = compositedPhysicalSize(renderView);
 
   if (size.isEmpty) return null;
 
@@ -196,9 +196,9 @@ class ScreencastService {
     if (stopwatch == null) return;
 
     final renderView = WidgetsBinding.instance.renderViews.first;
-    final physicalSize = renderView.flutterView.physicalSize;
-    final nativeWidth = physicalSize.width.round();
-    final nativeHeight = physicalSize.height.round();
+    final compositedSize = compositedPhysicalSize(renderView);
+    final nativeWidth = compositedSize.width.round();
+    final nativeHeight = compositedSize.height.round();
 
     // Compute target dimensions, applying maxSize constraint if set.
     final (targetWidth, targetHeight) =
