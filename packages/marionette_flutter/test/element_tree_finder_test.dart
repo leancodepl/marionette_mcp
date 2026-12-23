@@ -181,6 +181,113 @@ void main() {
         reason: 'Semantics with no explicit text should not pollute the output',
       );
     });
+
+    testWidgets('Semantics reports its control state after the label',
+        (tester) async {
+      final child = Container(width: 100, height: 100, color: Colors.blue);
+      Future<String?> reportedText(Widget annotation) async {
+        await tester.pumpWidget(
+          MaterialApp(home: Scaffold(body: annotation)),
+        );
+        return _finder
+            .findInteractiveElements()
+            .where((e) => e['type'] == 'Semantics')
+            .map((e) => e['text'] as String?)
+            .single;
+      }
+
+      expect(
+        await reportedText(
+          Semantics(label: 'Lamp', toggled: true, child: child),
+        ),
+        'Lamp: on',
+      );
+      expect(
+        await reportedText(
+          Semantics(label: 'Lamp', toggled: false, child: child),
+        ),
+        'Lamp: off',
+      );
+      expect(
+        await reportedText(
+          Semantics(label: 'Terms', checked: false, child: child),
+        ),
+        'Terms: unchecked',
+      );
+      expect(
+        await reportedText(
+          Semantics(label: 'Tab', selected: true, child: child),
+        ),
+        'Tab: selected',
+      );
+      expect(
+        await reportedText(
+          Semantics(label: 'Tab', selected: false, child: child),
+        ),
+        'Tab',
+      );
+      expect(
+        await reportedText(
+          Semantics(label: 'Details', expanded: false, child: child),
+        ),
+        'Details: collapsed',
+      );
+      expect(
+        await reportedText(
+          Semantics(label: 'Tri', mixed: true, child: child),
+        ),
+        'Tri: mixed',
+      );
+      expect(
+        await reportedText(
+          Semantics(label: 'Volume', value: '70%', toggled: true, child: child),
+        ),
+        'Volume: 70%: on',
+      );
+      expect(
+        await reportedText(
+          Semantics(
+            label: 'Section',
+            expanded: false,
+            selected: true,
+            child: child,
+          ),
+        ),
+        'Section: collapsed: selected',
+      );
+      expect(
+        await reportedText(
+          Semantics(
+            label: 'Details',
+            checked: true,
+            expanded: true,
+            child: child,
+          ),
+        ),
+        'Details: checked: expanded',
+      );
+    });
+
+    testWidgets('Semantics state without label or value is not reported',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Semantics(
+              toggled: true,
+              child: Container(width: 100, height: 100, color: Colors.red),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        _finder.findInteractiveElements().any((e) => e['type'] == 'Semantics'),
+        isFalse,
+        reason: 'A bare toggle state duplicates the state the toggle itself '
+            'reports and should not pollute the output',
+      );
+    });
   });
 
   group('ElementTreeFinder identifier extraction', () {

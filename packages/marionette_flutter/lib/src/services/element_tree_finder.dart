@@ -436,12 +436,12 @@ class ElementTreeFinder {
   /// Discovery-only fallback: extracts the accessibility annotation from a
   /// `Semantics` widget.
   ///
-  /// Combines `label` and `value` the way screen readers announce them
-  /// (`'label: value'`) so widgets that set both — e.g.
-  /// `Semantics(label: 'Volume', value: '70%')` — keep their dynamic state
-  /// in the discovery output instead of dropping `value` when `label` is
-  /// also present. Falls back to whichever field is non-empty when only one
-  /// is set, and returns null when neither carries content.
+  /// Combines `label`, `value` and the control state (`toggled`, `checked`,
+  /// `selected`, `mixed`, `expanded`) the way screen readers announce them
+  /// (`'label: value: on'`) so widgets that set several fields keep their
+  /// dynamic state in the discovery output instead of dropping one when
+  /// another is also present. Falls back to whichever field is non-empty when
+  /// only one is set, and returns null when none carries content.
   ///
   /// This is intentionally kept out of [MarionetteConfiguration.extractTextFromWidget]
   /// so that [TextMatcher] is not affected by Semantics wrappers — see the
@@ -451,10 +451,43 @@ class ElementTreeFinder {
     final label = _semanticsLabel(widget.properties);
     final value = widget.properties.value;
     final hasValue = value != null && value.isNotEmpty;
-    if (label != null && hasValue) return '$label: $value';
-    if (label != null) return label;
-    if (hasValue) return value;
-    return null;
+    final state = _semanticsState(widget.properties);
+    // A state alone is not worth an entry: every built-in toggle puts
+    // `toggled` or `checked` on a bare `Semantics` wrapper, and the toggle
+    // itself already reports that state through `_findToggleState`.
+    if (label == null && !hasValue) return null;
+    return [
+      if (label != null) label,
+      if (hasValue) value,
+      if (state != null) state,
+    ].join(': ');
+  }
+
+  /// The state a `Semantics` widget announces as a word, for controls that set
+  /// it directly instead of building on [ToggleableStateMixin]: a custom
+  /// switch, checkbox, radio, tab or expander.
+  ///
+  /// The flags are not mutually exclusive: a checked expandable control or a
+  /// selected section carries several, so every one of them is reported, in
+  /// the order a screen reader announces them.
+  static String? _semanticsState(SemanticsProperties properties) {
+    final String? valueState;
+    if (properties.mixed ?? false) {
+      valueState = 'mixed';
+    } else if (properties.checked case final checked?) {
+      valueState = checked ? 'checked' : 'unchecked';
+    } else if (properties.toggled case final toggled?) {
+      valueState = toggled ? 'on' : 'off';
+    } else {
+      valueState = null;
+    }
+    final states = [
+      if (valueState != null) valueState,
+      if (properties.expanded case final expanded?)
+        expanded ? 'expanded' : 'collapsed',
+      if (properties.selected ?? false) 'selected',
+    ];
+    return states.isEmpty ? null : states.join(': ');
   }
 
   /// The nonempty `label` of [properties], or the text of its
