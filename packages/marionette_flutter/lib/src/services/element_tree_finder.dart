@@ -144,7 +144,7 @@ class ElementTreeFinder {
               p.name != null &&
               p.value != null &&
               _isPrimitive(p.value) &&
-              !(compact && _isCompactNoise(p.name!)) &&
+              !(compact && _isCompactNoise(p)) &&
               !(compact &&
                   p.value is String &&
                   _isIconGlyph(p.value! as String)))
@@ -381,8 +381,13 @@ class ElementTreeFinder {
     'leadingDistribution',
   };
 
-  static bool _isCompactNoise(String name) =>
-      _renderingDetails.contains(name) || _textStylePrimitives.contains(name);
+  /// [DiagnosticsNode.isFiltered] is what the widget inspector hides a
+  /// property by: a value equal to the declared default, or a flag with no
+  /// description for its current value (a button's `enabled: true`).
+  static bool _isCompactNoise(DiagnosticsNode property) =>
+      property.isFiltered(DiagnosticLevel.info) ||
+      _renderingDetails.contains(property.name) ||
+      _textStylePrimitives.contains(property.name);
 
   /// Whether [text] is made only of Unicode private-use code points, as the
   /// glyph an `Icon` renders from an icon font is. It reads as an empty string

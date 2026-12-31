@@ -234,7 +234,8 @@ class ConceptsPage extends StatelessComponent {
               rich(
                 'The list never carries style, decoration or colour objects: '
                 'only primitive values. On top of that, the default '
-                '`CompactionMode.compact` drops icon-font glyphs and '
+                '`CompactionMode.compact` drops icon-font glyphs, '
+                'properties at their default value (`enabled: true`) and '
                 'rendering details no tool reads, drops a `Text` element’s '
                 'duplicated `data`, rounds bounds to whole logical pixels, '
                 'and reports `visible` only when an element is hidden. On '

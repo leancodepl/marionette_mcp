@@ -1,3 +1,7 @@
+# Unreleased
+
+- **Behaviour change:** compact `get_interactive_elements` drops properties at the default value their widget declares, as the widget inspector does. An untouched `TextField` no longer carries `obscureText`, `smartDashesType`, `maxLines` and a dozen more, and an enabled button no longer reports `enabled: true`. Values that differ from the default, such as `obscureText: true` or `enabled: false`, are still reported, and `CompactionMode.none` keeps every value
+
 # 1.1.0
 
 - Add output schemas and structured success results to MCP tools while preserving existing text and images

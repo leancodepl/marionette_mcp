@@ -39,11 +39,16 @@ enum CompactionMode {
   /// Report every primitive property the widget declares.
   none,
 
-  /// Additionally drop icon-font glyphs, rendering details no interaction tool
-  /// reads (`textAlign`, `softWrap`, `overflow`, …) and the text-style
-  /// primitives a `Text` inlines, drop `Text`'s `data` when it repeats `text`,
-  /// round `bounds` to whole logical pixels, and report `visible` only when an
-  /// element is not visible.
+  /// Additionally drop icon-font glyphs, properties at their default value,
+  /// rendering details no interaction tool reads (`textAlign`, `softWrap`,
+  /// `overflow`, …) and the text-style primitives a `Text` inlines, drop
+  /// `Text`'s `data` when it repeats `text`, round `bounds` to whole logical
+  /// pixels, and report `visible` only when an element is not visible.
+  ///
+  /// A property is at its default when the widget inspector would hide it: a
+  /// text field's `obscureText: false`, a button's `enabled: true`. A missing
+  /// property does not prove the default, because some widgets never declare
+  /// their state: a disabled `IconButton` reports no `enabled` in any mode.
   ///
   /// A glyph is text made only of Unicode private-use characters, which is how
   /// an icon font draws an `Icon`. An element whose only content is a glyph is
