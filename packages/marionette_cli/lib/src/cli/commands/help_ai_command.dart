@@ -168,12 +168,16 @@ List interactive UI elements in the app's widget tree.
                            element with this key (grid cells, repeated
                            cards). Repeat it, outermost first, to go deeper
     --compaction=compact   Reduce the payload further: drop icon-font
-                           glyphs, rendering details (textAlign, softWrap,
-                           overflow, ...) and text font metrics, drop a Text
-                           element's duplicated data field, round bounds to
-                           whole logical pixels, and report visible only
-                           when an element is not visible. This is the
-                           default for most apps.
+                           glyphs, properties at their default value
+                           (enabled: true, obscureText: false; a missing
+                           enabled does not prove the control is enabled,
+                           because some widgets never report it), rendering
+                           details (textAlign, softWrap, overflow, ...) and
+                           text font metrics, drop a Text element's
+                           duplicated data field, round bounds to whole
+                           logical pixels, and report visible only when an
+                           element is not visible. This is the default for
+                           most apps.
     --compaction=none      Force the full payload.
 
   Omit --compaction to use the app's MarionetteConfiguration.compaction

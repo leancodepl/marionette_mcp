@@ -140,8 +140,11 @@ extension results are under `response`; inline screenshot images remain in
 - **Look before you act.** Call `get_interactive_elements` (or
   `take_screenshots`) before the first gesture on a new screen; don't infer the
   screen from memory of the source. The listing is compact by default: it
-  drops rendering details and reports `visible` only when an element is not
-  visible. Pass `compaction: "none"` (`--compaction=none`) for the full dump.
+  drops rendering details and properties at their default value (`enabled:
+  true`, `obscureText: false`), and reports `visible` only when an element is
+  not visible. A missing `enabled` does not prove the control is enabled: some
+  widgets, such as `IconButton`, never report it. Pass `compaction: "none"`
+  (`--compaction=none`) for the full dump.
 - **Selector priority: `key` > `identifier` > `text` > `type`/coordinates.**
   Keys (`ValueKey<String>`) and Semantics `identifier`s survive copy changes,
   localization and refactors; `text` breaks when a label is edited or
